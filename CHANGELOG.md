@@ -23,6 +23,11 @@ Notable changes per release. Full per-release notes live on the
 - The **Lineage may be incomplete** table is collapsed in a `<details>`
   block under its model count (#71).
 
+### Fixed
+
+- GitHub Action: the lint SARIF upload was empty when `verify` or
+  `base-manifest` was set, because those flags were passed to `lint`.
+
 ## [0.19.0] – 2026-11-07
 
 ### Added

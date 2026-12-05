@@ -144,7 +144,9 @@ runs:
         report_args=()
         [ -n "$INPUT_LINT_DISABLE" ] && report_args+=(--lint-disable "$INPUT_LINT_DISABLE")
         [ -n "$INPUT_HIDE_SECTIONS" ] && report_args+=(--hide-sections "$INPUT_HIDE_SECTIONS")
+        # `lint` takes --manifest but not the report-only --verify/--base-manifest.
         lint_args=()
+        [ -n "$INPUT_MANIFEST" ] && lint_args+=(--manifest "$INPUT_MANIFEST")
         [ -n "$INPUT_LINT_DISABLE" ] && lint_args+=(--disable "$INPUT_LINT_DISABLE")
 
         rc=0
@@ -163,8 +165,7 @@ runs:
           for cmd in "${cmds[@]}"; do
             case "$(echo "$cmd" | xargs)" in
               lint)
-                dbt-lineage lint -p "$INPUT_PROJECT_DIR" ${manifest_args[@]+"${manifest_args[@]}"} \
-                  ${lint_args[@]+"${lint_args[@]}"} -o sarif \
+                dbt-lineage lint -p "$INPUT_PROJECT_DIR" ${lint_args[@]+"${lint_args[@]}"} -o sarif \
                   > "$RUNNER_TEMP/dbt-lineage-sarif/lint.sarif" || true
                 ;;
               coverage)
