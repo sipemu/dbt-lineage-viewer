@@ -68,10 +68,17 @@ pub fn compute_coverage(_project_dir: &Path, files: &DiscoveredFiles) -> Result<
                     columns_total: 0,
                     columns_tested: 0,
                 });
+            for t in model.tests.iter().chain(&model.data_tests) {
+                if is_generic_test(t) {
+                    entry.generic_tests += 1;
+                } else {
+                    entry.custom_tests += 1;
+                }
+            }
             for col in &model.columns {
                 entry.columns_total += 1;
                 let mut col_has_test = false;
-                for t in &col.tests {
+                for t in col.all_tests() {
                     if is_generic_test(t) {
                         entry.generic_tests += 1;
                     } else {
@@ -109,22 +116,8 @@ pub fn compute_coverage(_project_dir: &Path, files: &DiscoveredFiles) -> Result<
 /// `relationships`). Anything else — `dbt_expectations.*`, custom packages, singular
 /// `.sql` tests, etc. — counts as a custom test.
 fn is_generic_test(t: &TestDefinition) -> bool {
-    let name = match t {
-        TestDefinition::Simple(s) => s.to_string(),
-        TestDefinition::Complex(v) => {
-            if let serde_yaml::Value::Mapping(m) = v {
-                m.keys()
-                    .next()
-                    .and_then(|k| k.as_str())
-                    .map(|s| s.to_string())
-                    .unwrap_or_default()
-            } else {
-                String::new()
-            }
-        }
-    };
     matches!(
-        name.as_str(),
+        t.name(),
         "not_null" | "unique" | "accepted_values" | "relationships"
     )
 }

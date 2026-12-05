@@ -25,10 +25,12 @@ BITBUCKET_ACCESS_TOKEN=${BITBUCKET_ACCESS_TOKEN:=""}
 
 enable_debug
 
-case "$FAIL_ON" in
-  lint-errors | plan-empty | manifest-stale | breaking-changes | never) ;;
-  *) fail "FAIL_ON must be one of lint-errors, plan-empty, manifest-stale, breaking-changes, never (got '$FAIL_ON')" ;;
-esac
+FAIL_ON_VALUES="lint-errors new-lint-errors changed-models plan-empty manifest-stale breaking-changes verify-missed never"
+IFS=, read -ra fail_on_list <<< "$FAIL_ON"
+for cond in "${fail_on_list[@]}"; do
+  [[ " $FAIL_ON_VALUES " == *" $cond "* ]] \
+    || fail "FAIL_ON must be a comma-separated list of: ${FAIL_ON_VALUES// /, } (got '$FAIL_ON')"
+done
 for flag in COMMENT INSIGHTS DEBUG; do
   case "${!flag}" in
     true | false) ;;

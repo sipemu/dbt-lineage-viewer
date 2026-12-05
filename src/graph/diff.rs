@@ -344,11 +344,21 @@ pub fn build_graph_from_ref(project_dir: &Path, git_ref: &str) -> Result<Lineage
 /// structural diff, nodes whose SQL/Python/seed file content changed are
 /// marked modified, so `plan` rebuilds them.
 pub fn diff_git(project_dir: &Path, base: &str, head: Option<&str>) -> Result<LineageDiff> {
-    diff_git_with_head(project_dir, base, head, None).map(|(diff, _)| diff)
+    diff_git_with_head(project_dir, base, head, None, None).map(|(diff, _, _)| diff)
+}
+
+/// Checks on a git diff that need both checked-out trees (see
+/// [`crate::graph::pr_checks`]).
+#[derive(Debug, Default)]
+pub struct PrChecks {
+    pub changed_models: Vec<crate::graph::pr_checks::ChangedModel>,
+    /// Only when a lint config was given.
+    pub lint_delta: Option<crate::graph::pr_checks::LintDelta>,
 }
 
 /// Like [`diff_git`], also returning the head graph (e.g. to draw the
-/// downstream impact of the changed nodes).
+/// downstream impact of the changed nodes) and the [`PrChecks`]; lint
+/// findings are compared only when `lint` is given.
 ///
 /// Column impact reads dbt-compiled SQL when both sides have it: the head's
 /// `target/manifest.json`, and `base_manifest` (e.g. production's manifest)
@@ -359,7 +369,8 @@ pub fn diff_git_with_head(
     base: &str,
     head: Option<&str>,
     base_manifest: Option<&Path>,
-) -> Result<(LineageDiff, LineageGraph)> {
+    lint: Option<&crate::graph::lint::LintConfig>,
+) -> Result<(LineageDiff, LineageGraph, PrChecks)> {
     let base_tree = checkout_tree(project_dir, base)?;
     let head_tree = head.map(|h| checkout_tree(project_dir, h)).transpose()?;
     let head_root = head_tree.as_ref().map_or(project_dir, |t| t.path());
@@ -403,7 +414,17 @@ pub fn diff_git_with_head(
         &crate::graph::governance::load_governance(head_root),
         &head_graph,
     );
-    Ok((diff, head_graph))
+    let checks = PrChecks {
+        changed_models: crate::graph::pr_checks::changed_models(&diff, &head_graph, head_root),
+        lint_delta: lint.map(|config| {
+            crate::graph::pr_checks::lint_delta(
+                (&base_graph, base_tree.path()),
+                (&head_graph, head_root),
+                config,
+            )
+        }),
+    };
+    Ok((diff, head_graph, checks))
 }
 
 /// For every column that exists in a base model but not in the head version

@@ -8,6 +8,7 @@
 //!   layer_prefixes: {staging: stg_, intermediate: int_}
 //! ci:
 //!   hide_sections: [gaps]
+//!   changed_model_checks: [description, tests]
 //! ```
 //!
 //! Command-line flags apply on top: `--disable`/`--enable` after the file's
@@ -21,6 +22,7 @@ use serde::Deserialize;
 
 use crate::ci::ReportSection;
 use crate::graph::lint::LintConfig;
+use crate::graph::pr_checks::{ChangedModel, MODEL_CHECKS};
 
 /// File names looked up in the project directory, in order.
 pub const FILE_NAMES: &[&str] = &["dbt-lineage.yml", "dbt-lineage.yaml"];
@@ -51,6 +53,9 @@ pub struct LintSettings {
 pub struct CiSettings {
     #[serde(default)]
     pub hide_sections: Vec<String>,
+    /// Checks for changed models (default: all of
+    /// [`crate::graph::pr_checks::MODEL_CHECKS`]).
+    pub changed_model_checks: Option<Vec<String>>,
 }
 
 impl Config {
@@ -71,7 +76,27 @@ impl Config {
         if text.trim().is_empty() {
             return Ok(Self::default());
         }
-        Ok(serde_yaml::from_str(text)?)
+        let config: Self = serde_yaml::from_str(text)?;
+        for check in config.ci.changed_model_checks.iter().flatten() {
+            if !MODEL_CHECKS.contains(&check.as_str()) {
+                anyhow::bail!(
+                    "unknown changed-model check: {check} (available: {})",
+                    MODEL_CHECKS.join(", ")
+                );
+            }
+        }
+        Ok(config)
+    }
+
+    /// Keep only the configured checks; models then failing none stay listed
+    /// as passing.
+    pub fn filter_changed_models(&self, mut models: Vec<ChangedModel>) -> Vec<ChangedModel> {
+        if let Some(keep) = &self.ci.changed_model_checks {
+            for m in &mut models {
+                m.missing.retain(|c| keep.iter().any(|k| k == c));
+            }
+        }
+        models
     }
 
     /// Lint settings from the file, then the command line's `disable`/`enable`.
@@ -133,6 +158,19 @@ mod tests {
         let c = Config::parse("lint:\n  disable: [nope]\n").unwrap();
         assert!(c.lint_config::<&str>(&[], &[]).is_err());
         assert!(Config::parse("").unwrap().lint.disable.is_empty());
+    }
+
+    #[test]
+    fn changed_model_checks_filter() {
+        use crate::graph::diff::DiffStatus;
+        let c = Config::parse("ci:\n  changed_model_checks: [tests]\n").unwrap();
+        let models = c.filter_changed_models(vec![ChangedModel {
+            model: "m".into(),
+            status: DiffStatus::Added,
+            missing: vec!["description", "tests"],
+        }]);
+        assert_eq!(models[0].missing, ["tests"]);
+        assert!(Config::parse("ci:\n  changed_model_checks: [docs]\n").is_err());
     }
 
     #[test]

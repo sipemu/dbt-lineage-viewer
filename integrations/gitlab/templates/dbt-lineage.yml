@@ -23,7 +23,7 @@ spec:
     fail-on:
       type: string
       default: lint-errors
-      description: Comma-separated lint-errors, plan-empty, manifest-stale, breaking-changes, or never.
+      description: Comma-separated lint-errors, new-lint-errors, changed-models, plan-empty, manifest-stale, breaking-changes, verify-missed, or never.
     comment:
       type: boolean
       default: true

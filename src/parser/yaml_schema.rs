@@ -56,6 +56,29 @@ pub struct ColumnDefinition {
     pub data_type: Option<String>,
     #[serde(default)]
     pub tests: Vec<TestDefinition>,
+    /// dbt 1.8+ name for `tests`.
+    #[serde(default)]
+    pub data_tests: Vec<TestDefinition>,
+}
+
+impl ColumnDefinition {
+    /// `tests` and `data_tests` together.
+    pub fn all_tests(&self) -> impl Iterator<Item = &TestDefinition> {
+        self.tests.iter().chain(&self.data_tests)
+    }
+}
+
+impl TestDefinition {
+    /// Test name: `unique`, `dbt_utils.unique_combination_of_columns`, …
+    pub fn name(&self) -> &str {
+        match self {
+            TestDefinition::Simple(s) => s,
+            TestDefinition::Complex(serde_yaml::Value::Mapping(m)) => {
+                m.keys().next().and_then(|k| k.as_str()).unwrap_or_default()
+            }
+            TestDefinition::Complex(_) => "",
+        }
+    }
 }
 
 /// Tests can be either a string or a map
@@ -91,6 +114,11 @@ pub struct ModelDefinition {
     pub latest_version: Option<serde_yaml::Value>,
     #[serde(default)]
     pub meta: Option<serde_yaml::Value>,
+    /// Model-level tests (`tests:` / dbt 1.8+ `data_tests:`).
+    #[serde(default)]
+    pub tests: Vec<TestDefinition>,
+    #[serde(default)]
+    pub data_tests: Vec<TestDefinition>,
     /// Date after which dbt warns on refs to this model.
     #[serde(default)]
     pub deprecation_date: Option<serde_yaml::Value>,
@@ -139,6 +167,24 @@ pub struct ModelConfig {
     pub group: Option<String>,
     #[serde(default)]
     pub meta: Option<serde_yaml::Value>,
+}
+
+/// Every parseable schema YAML of the dbt project at `root`; none when the
+/// project can't be read.
+pub fn project_schemas(root: &std::path::Path) -> Vec<SchemaFile> {
+    let Ok(project) = crate::parser::project::DbtProject::load(root) else {
+        return Vec::new();
+    };
+    let paths = project.resolve_paths(root);
+    let Ok(files) = crate::parser::discovery::discover_files(&paths) else {
+        return Vec::new();
+    };
+    files
+        .yaml_files
+        .iter()
+        .filter_map(|path| std::fs::read_to_string(path).ok())
+        .filter_map(|content| parse_schema_file(&content).ok())
+        .collect()
 }
 
 /// Rules listed under `meta: {dbt_lineage: {ignore: [...]}}` in any of the

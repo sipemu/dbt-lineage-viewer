@@ -32,12 +32,12 @@ Pin the full version as above for repeatable builds. `:0.20` follows patch relea
 | `PROJECT_DIR` | dbt project directory, relative to the repository root. Default: `.` |
 | `BASE` | Base ref for the diff. `auto` uses `BITBUCKET_PR_DESTINATION_BRANCH`. Default: `auto` |
 | `MANIFEST` | Optional compiled `manifest.json` (more exact lineage). Default: none. |
-| `FAIL_ON` | When the step fails: `lint-errors`, `plan-empty`, `manifest-stale`, `breaking-changes` or `never`. Default: `lint-errors` |
+| `FAIL_ON` | When the step fails, comma-separated: `lint-errors`, `new-lint-errors` (only errors the PR introduces), `changed-models`, `plan-empty`, `manifest-stale`, `breaking-changes`, `verify-missed` or `never`. Default: `lint-errors` |
 | `COMMENT` | Post or update the sticky PR comment. Default: `true` |
 | `INSIGHTS` | Publish the Code Insights report and annotations on the commit. Default: `true` |
 | `REPORT_ID` | Code Insights report id (`[A-Za-z0-9._-]`, at most 100 characters). Use one per dbt project when a repository has several. Default: `dbt-lineage` |
 | `LINT_DISABLE` | Comma-separated lint rules to turn off in the comment and Code Insights, e.g. `dead-end-model,missing-description`. Default: none. |
-| `HIDE_SECTIONS` | Comma-separated comment sections to leave out: `breaking-changes`, `changes`, `column-impact`, `gaps`, `verify`, `impact`, `plan`, `manifest`, `lint`, `summary`. They still count for `FAIL_ON`. Default: none. |
+| `HIDE_SECTIONS` | Comma-separated comment sections to leave out: `breaking-changes`, `changes`, `changed-models`, `column-impact`, `gaps`, `verify`, `impact`, `plan`, `manifest`, `lint`, `summary`. They still count for `FAIL_ON`. Default: none. |
 | `DEBUG` | Print the commands the pipe runs. Default: `false` |
 
 ## Details

@@ -39,7 +39,7 @@ inputs:
   fail-on:
     description: >
       Cause the step to fail when given findings are present. Comma-separated:
-      `lint-errors`, `plan-empty`, `manifest-stale`, `breaking-changes`, `verify-missed`, or `never`. The PR comment
+      `lint-errors`, `new-lint-errors` (only errors the PR introduces), `changed-models`, `plan-empty`, `manifest-stale`, `breaking-changes`, `verify-missed`, or `never`. The PR comment
       and SARIF upload still happen before the step fails.
     required: false
     default: lint-errors
@@ -70,7 +70,7 @@ inputs:
   hide-sections:
     description: >
       Comma-separated report sections to leave out of the comment:
-      `breaking-changes`, `changes`, `column-impact`, `gaps`, `verify`,
+      `breaking-changes`, `changes`, `changed-models`, `column-impact`, `gaps`, `verify`,
       `impact`, `plan`, `manifest`, `lint`, `summary`. Hidden sections still
       count for `fail-on`.
     required: false
