@@ -41,6 +41,8 @@ steps:
 | `base` | `auto` | Base ref; `auto` = PR target branch (`System.PullRequest.TargetBranch`) |
 | `failOn` | `lint-errors` | `lint-errors`, `plan-empty`, `manifest-stale`, `breaking-changes`, or `never` |
 | `comment` | `true` | Post the sticky PR comment |
+| `lintDisable` | `""` | Comma-separated lint rules to turn off, e.g. `dead-end-model,missing-description` |
+| `hideSections` | `""` | Comma-separated comment sections to leave out, e.g. `lint,gaps` (see `dbt-lineage ci report --help`). They still count for `failOn` |
 | `image` | `ghcr.io/sipemu/dbt-lineage:v0` | Container image |
 
 **Permissions.** The comment is posted with `System.AccessToken`; grant the project's build service account *Contribute to pull requests* on the repository. Without it the step logs a warning and continues.

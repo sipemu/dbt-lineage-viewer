@@ -59,6 +59,22 @@ inputs:
       columns that Jinja loops and macros generate.
     required: false
     default: ""
+  lint-disable:
+    description: >
+      Comma-separated lint rules to turn off in the report and the lint SARIF
+      (e.g. `dead-end-model,missing-description`). Rules: unused-source,
+      undefined-source, dead-end-model, missing-description,
+      model-without-source, circular-ref, private-ref.
+    required: false
+    default: ""
+  hide-sections:
+    description: >
+      Comma-separated report sections to leave out of the comment:
+      `breaking-changes`, `changes`, `column-impact`, `gaps`, `verify`,
+      `impact`, `plan`, `manifest`, `lint`, `summary`. Hidden sections still
+      count for `fail-on`.
+    required: false
+    default: ""
 
 outputs:
   selector:
@@ -116,6 +132,8 @@ runs:
         INPUT_FAIL_ON: ${{ inputs.fail-on }}
         INPUT_VERIFY: ${{ inputs.verify }}
         INPUT_BASE_MANIFEST: ${{ inputs.base-manifest }}
+        INPUT_LINT_DISABLE: ${{ inputs.lint-disable }}
+        INPUT_HIDE_SECTIONS: ${{ inputs.hide-sections }}
       run: |
         set -uo pipefail
         summary_md="$RUNNER_TEMP/dbt-lineage-report.md"
@@ -123,10 +141,17 @@ runs:
         [ -n "$INPUT_MANIFEST" ] && manifest_args=(--manifest "$INPUT_MANIFEST")
         [ "$INPUT_VERIFY" = "true" ] && manifest_args+=(--verify)
         [ -n "$INPUT_BASE_MANIFEST" ] && manifest_args+=(--base-manifest "$INPUT_BASE_MANIFEST")
+        report_args=()
+        [ -n "$INPUT_LINT_DISABLE" ] && report_args+=(--lint-disable "$INPUT_LINT_DISABLE")
+        [ -n "$INPUT_HIDE_SECTIONS" ] && report_args+=(--hide-sections "$INPUT_HIDE_SECTIONS")
+        # `lint` takes --manifest but not the report-only --verify/--base-manifest.
+        lint_args=()
+        [ -n "$INPUT_MANIFEST" ] && lint_args+=(--manifest "$INPUT_MANIFEST")
+        [ -n "$INPUT_LINT_DISABLE" ] && lint_args+=(--disable "$INPUT_LINT_DISABLE")
 
         rc=0
         dbt-lineage ci report -p "$INPUT_PROJECT_DIR" --base "$INPUT_BASE" ${manifest_args[@]+"${manifest_args[@]}"} \
-          --out "$summary_md" --outputs "$GITHUB_OUTPUT" --fail-on "${INPUT_FAIL_ON:-never}" || rc=$?
+          ${report_args[@]+"${report_args[@]}"} --out "$summary_md" --outputs "$GITHUB_OUTPUT" --fail-on "${INPUT_FAIL_ON:-never}" || rc=$?
         echo "exit-code=$rc" >> "$GITHUB_OUTPUT"
         if [ -f "$summary_md" ]; then
           echo "summary=$summary_md" >> "$GITHUB_OUTPUT"
@@ -140,7 +165,7 @@ runs:
           for cmd in "${cmds[@]}"; do
             case "$(echo "$cmd" | xargs)" in
               lint)
-                dbt-lineage lint -p "$INPUT_PROJECT_DIR" ${manifest_args[@]+"${manifest_args[@]}"} -o sarif \
+                dbt-lineage lint -p "$INPUT_PROJECT_DIR" ${lint_args[@]+"${lint_args[@]}"} -o sarif \
                   > "$RUNNER_TEMP/dbt-lineage-sarif/lint.sarif" || true
                 ;;
               coverage)

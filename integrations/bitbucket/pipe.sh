@@ -4,7 +4,8 @@
 #
 # Variables (all optional, defaults below; see README.md):
 #   BITBUCKET_ACCESS_TOKEN  repository access token (pull requests: write)
-#   PROJECT_DIR BASE MANIFEST FAIL_ON COMMENT INSIGHTS REPORT_ID DEBUG
+#   PROJECT_DIR BASE MANIFEST FAIL_ON COMMENT INSIGHTS REPORT_ID
+#   LINT_DISABLE HIDE_SECTIONS DEBUG
 set -uo pipefail
 
 source "$(dirname "$0")/common.sh"
@@ -17,6 +18,8 @@ FAIL_ON=${FAIL_ON:="lint-errors"}
 COMMENT=${COMMENT:="true"}
 INSIGHTS=${INSIGHTS:="true"}
 REPORT_ID=${REPORT_ID:="dbt-lineage"}
+LINT_DISABLE=${LINT_DISABLE:=""}
+HIDE_SECTIONS=${HIDE_SECTIONS:=""}
 DEBUG=${DEBUG:="false"}
 BITBUCKET_ACCESS_TOKEN=${BITBUCKET_ACCESS_TOKEN:=""}
 
@@ -67,11 +70,14 @@ done < <(git config --get-regexp '^http\..*proxy$' 2>/dev/null || true)
 
 args=(-p "$PROJECT_DIR")
 [ -n "$MANIFEST" ] && args+=(--manifest "$MANIFEST")
+[ -n "$LINT_DISABLE" ] && args+=(--lint-disable "$LINT_DISABLE")
+report_args=()
+[ -n "$HIDE_SECTIONS" ] && report_args+=(--hide-sections "$HIDE_SECTIONS")
 
 # --- report --------------------------------------------------------------------
 info "dbt-lineage $(dbt-lineage --version 2>/dev/null | awk '{print $NF}'): project '$PROJECT_DIR', base '$BASE'"
 rc=0
-dbt-lineage ci report "${args[@]}" --base "$BASE" --fail-on "$FAIL_ON" \
+dbt-lineage ci report "${args[@]}" ${report_args[@]+"${report_args[@]}"} --base "$BASE" --fail-on "$FAIL_ON" \
   --out dbt-lineage-report.md --outputs dbt-lineage.env || rc=$?
 [ -f dbt-lineage-report.md ] && cat dbt-lineage-report.md
 

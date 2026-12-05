@@ -28,6 +28,14 @@ spec:
       type: boolean
       default: true
       description: Post a sticky MR note. Needs GITLAB_TOKEN (project access token, api scope).
+    lint-disable:
+      type: string
+      default: ""
+      description: Comma-separated lint rules to turn off in the report and Code Quality (e.g. dead-end-model,missing-description).
+    hide-sections:
+      type: string
+      default: ""
+      description: Comma-separated report sections to leave out of the MR note (e.g. lint,gaps). They still count for fail-on.
 ---
 dbt-lineage:
   stage: $[[ inputs.stage ]]
@@ -44,12 +52,17 @@ dbt-lineage:
     DBT_LINEAGE_MANIFEST: "$[[ inputs.manifest ]]"
     DBT_LINEAGE_FAIL_ON: "$[[ inputs.fail-on ]]"
     DBT_LINEAGE_COMMENT: "$[[ inputs.comment ]]"
+    DBT_LINEAGE_LINT_DISABLE: "$[[ inputs.lint-disable ]]"
+    DBT_LINEAGE_HIDE_SECTIONS: "$[[ inputs.hide-sections ]]"
   script:
     - |
       set -- -p "$DBT_LINEAGE_PROJECT_DIR"
       [ -n "$DBT_LINEAGE_MANIFEST" ] && set -- "$@" --manifest "$DBT_LINEAGE_MANIFEST"
+      [ -n "$DBT_LINEAGE_LINT_DISABLE" ] && set -- "$@" --lint-disable "$DBT_LINEAGE_LINT_DISABLE"
+      hide=""
+      [ -n "$DBT_LINEAGE_HIDE_SECTIONS" ] && hide="--hide-sections=$DBT_LINEAGE_HIDE_SECTIONS"
       rc=0
-      dbt-lineage ci report "$@" --base "$DBT_LINEAGE_BASE" --fail-on "$DBT_LINEAGE_FAIL_ON" \
+      dbt-lineage ci report "$@" ${hide:+"$hide"} --base "$DBT_LINEAGE_BASE" --fail-on "$DBT_LINEAGE_FAIL_ON" \
         --out dbt-lineage-report.md --outputs dbt-lineage.env || rc=$?
       # Code Quality: paths relative to the repository root, stable fingerprints.
       dbt-lineage ci annotations --format codeclimate "$@" --out gl-code-quality-report.json \

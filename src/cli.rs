@@ -262,8 +262,8 @@ pub enum Command {
 
         /// Disable a rule (repeatable). Available: unused-source, undefined-source,
         /// dead-end-model, missing-description, model-without-source, circular-ref,
-        /// private-ref.
-        #[arg(long = "disable")]
+        /// private-ref. Comma-separated lists work too.
+        #[arg(long = "disable", value_delimiter = ',')]
         disable: Vec<String>,
     },
 
@@ -582,6 +582,14 @@ pub enum CiAction {
         /// Skip the lint section
         #[arg(long)]
         no_lint: bool,
+        /// Lint rules to turn off (comma-separated), same names as
+        /// `lint --disable`, e.g. `dead-end-model,missing-description`
+        #[arg(long, value_delimiter = ',')]
+        lint_disable: Vec<String>,
+        /// Report sections to leave out of the Markdown (comma-separated).
+        /// Hidden sections still count for `--fail-on`
+        #[arg(long, value_enum, value_delimiter = ',')]
+        hide_sections: Vec<crate::ci::ReportSection>,
         /// Compare SQL-parse lineage with manifest.json (run `dbt parse`
         /// first) and report how much of dbt's lineage was found
         #[arg(long)]
@@ -626,6 +634,10 @@ pub enum CiAction {
         /// repository has several.
         #[arg(long, default_value = "dbt-lineage")]
         report_id: String,
+        /// Lint rules to turn off (comma-separated), same names as
+        /// `lint --disable`
+        #[arg(long, value_delimiter = ',')]
+        lint_disable: Vec<String>,
     },
 }
 

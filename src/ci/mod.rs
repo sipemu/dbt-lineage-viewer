@@ -92,6 +92,31 @@ pub enum FailOn {
     Never,
 }
 
+/// Sections of the Markdown report that `--hide-sections` can leave out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum ReportSection {
+    /// Breaking changes to governed models.
+    BreakingChanges,
+    /// Changed nodes vs. the base ref.
+    Changes,
+    /// Downstream users of changed columns.
+    ColumnImpact,
+    /// "Lineage may be incomplete".
+    Gaps,
+    /// Parsed lineage vs. manifest.json (`--verify`).
+    Verify,
+    /// Mermaid impact diagram.
+    Impact,
+    /// Rebuild plan.
+    Plan,
+    /// manifest.json freshness.
+    Manifest,
+    /// Lint findings.
+    Lint,
+    /// Project summary.
+    Summary,
+}
+
 /// One section that could not be computed, kept so the report can say so
 /// instead of silently dropping it.
 #[derive(Debug, Clone, Serialize)]
@@ -116,6 +141,8 @@ pub struct CiReport {
     /// Parsed lineage compared with manifest.json (`--verify`).
     pub verify: Option<crate::graph::verify::VerifyReport>,
     pub errors: Vec<SectionError>,
+    /// Sections left out of the Markdown; they still count for `--fail-on`.
+    pub hidden: Vec<ReportSection>,
 }
 
 impl CiReport {
@@ -183,11 +210,12 @@ pub fn render_markdown(report: &CiReport) -> String {
     let mut md = String::new();
     let _ = writeln!(md, "{COMMENT_MARKER}");
     let _ = writeln!(md, "## dbt-lineage report\n");
+    let shown = |s: ReportSection| !report.hidden.contains(&s);
 
     if let Some(diff) = report
         .diff
         .as_ref()
-        .filter(|d| !d.breaking_changes.is_empty())
+        .filter(|d| !d.breaking_changes.is_empty() && shown(ReportSection::BreakingChanges))
     {
         let _ = writeln!(md, "### Breaking changes\n");
         let _ = writeln!(
@@ -202,14 +230,28 @@ pub fn render_markdown(report: &CiReport) -> String {
         md.push('\n');
     }
     if let Some(diff) = &report.diff {
-        render_diff_section(&mut md, diff);
-        render_column_impact_section(&mut md, diff);
+        if shown(ReportSection::Changes) {
+            render_diff_section(&mut md, diff);
+        }
+        if shown(ReportSection::ColumnImpact) {
+            render_column_impact_section(&mut md, diff);
+        }
     }
-    render_gaps_section(&mut md, &report.lineage_gaps);
-    if let Some(v) = &report.verify {
+    if shown(ReportSection::Gaps) {
+        render_gaps_section(&mut md, &report.lineage_gaps);
+    }
+    if let Some(v) = report
+        .verify
+        .as_ref()
+        .filter(|_| shown(ReportSection::Verify))
+    {
         render_verify_section(&mut md, v);
     }
-    if let Some(diagram) = &report.impact_diagram {
+    if let Some(diagram) = report
+        .impact_diagram
+        .as_ref()
+        .filter(|_| shown(ReportSection::Impact))
+    {
         let _ = writeln!(md, "### Impact\n");
         let _ = writeln!(
             md,
@@ -217,16 +259,24 @@ pub fn render_markdown(report: &CiReport) -> String {
         );
         let _ = writeln!(md, "{diagram}");
     }
-    if let Some(plan) = &report.plan {
+    if let Some(plan) = report.plan.as_ref().filter(|_| shown(ReportSection::Plan)) {
         render_plan_section(&mut md, plan);
     }
-    if let Some(check) = &report.manifest_check {
+    if let Some(check) = report
+        .manifest_check
+        .as_ref()
+        .filter(|_| shown(ReportSection::Manifest))
+    {
         render_manifest_section(&mut md, check);
     }
-    if let Some(lint) = &report.lint {
+    if let Some(lint) = report.lint.as_ref().filter(|_| shown(ReportSection::Lint)) {
         render_lint_section(&mut md, lint);
     }
-    if let Some(summary) = &report.summary {
+    if let Some(summary) = report
+        .summary
+        .as_ref()
+        .filter(|_| shown(ReportSection::Summary))
+    {
         render_summary_section(&mut md, summary);
     }
     if !report.errors.is_empty() {
@@ -320,6 +370,7 @@ fn render_gaps_section(md: &mut String, gaps: &[crate::graph::gaps::LineageGap])
          decides part of the lineage at render time, so the impact above may miss some \
          dependencies or columns.\n"
     );
+    let _ = writeln!(md, "<details><summary>{} model(s)</summary>\n", gaps.len());
     let _ = writeln!(md, "| Model | Why |");
     let _ = writeln!(md, "| --- | --- |");
     for gap in gaps.iter().take(MAX_ROWS) {
@@ -341,7 +392,7 @@ fn render_gaps_section(md: &mut String, gaps: &[crate::graph::gaps::LineageGap])
     if gaps.len() > MAX_ROWS {
         let _ = writeln!(md, "\n…and {} more.", gaps.len() - MAX_ROWS);
     }
-    md.push('\n');
+    let _ = writeln!(md, "\n</details>\n");
 }
 
 fn render_verify_section(md: &mut String, v: &crate::graph::verify::VerifyReport) {
@@ -625,7 +676,37 @@ mod tests {
         assert!(md.contains(
             "| `fct` | dependency computed at render time: `ref(var('x'))`; columns written by a Jinja loop or macro; columns depend on warehouse data: `run_query()` |"
         ));
+        assert!(md.contains("<details><summary>1 model(s)</summary>"));
         assert!(!render_markdown(&CiReport::default()).contains("may be incomplete"));
+    }
+
+    #[test]
+    fn hidden_sections_are_left_out_but_still_fail() {
+        use crate::graph::gaps::{GapReason, LineageGap};
+        let mut report = CiReport {
+            lineage_gaps: vec![LineageGap {
+                model: "fct".into(),
+                reasons: vec![GapReason::GeneratedSql],
+            }],
+            lint: Some(LintReport {
+                findings: vec![LintFinding {
+                    rule: "circular-ref",
+                    severity: LintSeverity::Error,
+                    unique_id: String::new(),
+                    label: String::new(),
+                    message: "cycle".into(),
+                }],
+            }),
+            ..Default::default()
+        };
+        let md = render_markdown(&report);
+        assert!(md.contains("may be incomplete") && md.contains("### Lint"));
+
+        report.hidden = vec![ReportSection::Gaps, ReportSection::Lint];
+        let md = render_markdown(&report);
+        assert!(!md.contains("may be incomplete"));
+        assert!(!md.contains("### Lint"));
+        assert_eq!(report.failures(&[FailOn::LintErrors]).len(), 1);
     }
     use crate::graph::diff::{DiffNode, DiffSummary};
     use crate::graph::lint::LintFinding;

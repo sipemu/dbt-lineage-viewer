@@ -179,6 +179,8 @@ Where Jinja decides lineage at render time, the PR comment says so: a
 **Lineage may be incomplete** section lists the affected models on the
 impact path and why (a `ref()` with computed arguments, or columns written by
 a loop or macro), so a short impact list isn't mistaken for a complete one.
+The list is collapsed under its count; `--hide-sections gaps` (action input
+`hide-sections: gaps`) leaves it out.
 
 ## Compared with dbt's own tools
 
@@ -468,7 +470,7 @@ dbt-lineage ci report --base main --out report.md      # explicit base, write to
 dbt-lineage ci report --fail-on lint-errors,plan-empty --outputs "$GITHUB_OUTPUT"
 ```
 
-`--base auto` (default) reads the target branch from GitHub Actions, GitLab CI, Bitbucket Pipelines or Azure Pipelines, and resolves it as `origin/<branch>` (fetching it if the checkout is shallow). `--outputs` appends `selector=…` and `failed=…` lines, usable as `$GITHUB_OUTPUT` or a GitLab dotenv report. `dbt-lineage ci comment --file report.md` posts it as one sticky PR/MR comment, and `dbt-lineage ci annotations --format sarif|codeclimate|bitbucket|azure` turns lint findings into inline annotations (Bitbucket Code Insights with `--post`). The GitHub Action, the GitLab component, the Bitbucket Pipe and the Azure Pipelines template are thin wrappers around these commands; see [`docs/CI.md`](docs/CI.md).
+`--base auto` (default) reads the target branch from GitHub Actions, GitLab CI, Bitbucket Pipelines or Azure Pipelines, and resolves it as `origin/<branch>` (fetching it if the checkout is shallow). `--outputs` appends `selector=…` and `failed=…` lines, usable as `$GITHUB_OUTPUT` or a GitLab dotenv report. `--lint-disable dead-end-model,…` turns lint rules off and `--hide-sections lint,gaps,…` leaves sections out of the report (action inputs `lint-disable` and `hide-sections`). `dbt-lineage ci comment --file report.md` posts it as one sticky PR/MR comment, and `dbt-lineage ci annotations --format sarif|codeclimate|bitbucket|azure` turns lint findings into inline annotations (Bitbucket Code Insights with `--post`). The GitHub Action, the GitLab component, the Bitbucket Pipe and the Azure Pipelines template are thin wrappers around these commands; see [`docs/CI.md`](docs/CI.md).
 
 ### Verify lineage against dbt
 

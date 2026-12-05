@@ -260,6 +260,8 @@ fn run(cli: Cli) -> Result<()> {
                     outputs,
                     fail_on,
                     no_lint,
+                    lint_disable,
+                    hide_sections,
                     verify,
                     base_manifest,
                 } => run_ci_report_command(&CiReportArgs {
@@ -271,6 +273,8 @@ fn run(cli: Cli) -> Result<()> {
                     outputs: outputs.as_ref(),
                     fail_on,
                     no_lint: *no_lint,
+                    lint_disable,
+                    hide_sections,
                     verify: *verify,
                     base_manifest: base_manifest.as_ref(),
                 }),
@@ -282,6 +286,7 @@ fn run(cli: Cli) -> Result<()> {
                     out,
                     post,
                     report_id,
+                    lint_disable,
                 } => run_ci_annotations_command(
                     *format,
                     project_dir,
@@ -289,6 +294,7 @@ fn run(cli: Cli) -> Result<()> {
                     out.as_ref(),
                     *post,
                     report_id,
+                    lint_disable,
                 ),
             },
         };
@@ -657,6 +663,25 @@ fn run_docs_command(
     Ok(())
 }
 
+/// Lint rules plus the governance `private-ref` rule, as `config` allows.
+#[cfg(not(tarpaulin_include))]
+fn lint_project(
+    dag: &graph::types::LineageGraph,
+    project_dir: &Path,
+    config: &graph::lint::LintConfig,
+) -> graph::lint::LintReport {
+    let mut report = graph::lint::lint(dag, config);
+    if config.private_ref {
+        report
+            .findings
+            .extend(graph::governance::private_ref_findings(
+                dag,
+                &graph::governance::load_governance(project_dir),
+            ));
+    }
+    report
+}
+
 /// Run the `lint` subcommand. Exits 1 if there are any error-severity findings.
 #[cfg(not(tarpaulin_include))]
 fn run_lint_command(
@@ -679,28 +704,8 @@ fn run_lint_command(
         graph::builder::build_graph(&project_dir, &files)?
     };
 
-    let mut config = graph::lint::LintConfig::default();
-    for d in disabled {
-        match d.as_str() {
-            "unused-source" => config.unused_source = false,
-            "undefined-source" => config.undefined_source = false,
-            "dead-end-model" => config.dead_end_model = false,
-            "missing-description" => config.missing_description = false,
-            "model-without-source" => config.model_without_source = false,
-            "circular-ref" => config.circular_ref = false,
-            "private-ref" => {} // governance rule, filtered below
-            other => anyhow::bail!("unknown lint rule: {}", other),
-        }
-    }
-    let mut report = graph::lint::lint(&dag, &config);
-    if !disabled.iter().any(|d| d == "private-ref") {
-        report
-            .findings
-            .extend(graph::governance::private_ref_findings(
-                &dag,
-                &graph::governance::load_governance(&project_dir),
-            ));
-    }
+    let config = graph::lint::LintConfig::with_disabled(disabled).map_err(anyhow::Error::msg)?;
+    let report = lint_project(&dag, &project_dir, &config);
 
     match output {
         cli::LintOutputFormat::Text => render::lint::render_lint_text(&report),
@@ -958,6 +963,8 @@ struct CiReportArgs<'a> {
     outputs: Option<&'a PathBuf>,
     fail_on: &'a [dbt_lineage::ci::FailOn],
     no_lint: bool,
+    lint_disable: &'a [String],
+    hide_sections: &'a [dbt_lineage::ci::ReportSection],
     verify: bool,
     base_manifest: Option<&'a PathBuf>,
 }
@@ -976,8 +983,13 @@ fn run_ci_report_command(args: &CiReportArgs) -> Result<()> {
         .unwrap_or_else(|_| args.project_dir.to_path_buf());
     let env: std::collections::HashMap<String, String> = std::env::vars().collect();
     let platform = Platform::detect(&env);
+    let lint_config =
+        graph::lint::LintConfig::with_disabled(args.lint_disable).map_err(anyhow::Error::msg)?;
 
-    let mut report = CiReport::default();
+    let mut report = CiReport {
+        hidden: args.hide_sections.to_vec(),
+        ..CiReport::default()
+    };
     let mut record = |section: &'static str, err: anyhow::Error| {
         report_section_error(&mut report.errors, section, err)
     };
@@ -990,13 +1002,7 @@ fn run_ci_report_command(args: &CiReportArgs) -> Result<()> {
         Ok(dag) => {
             report.summary = Some(graph::summary::compute_summary(&dag, project_name));
             if !args.no_lint {
-                let mut lint = graph::lint::lint(&dag, &graph::lint::LintConfig::default());
-                lint.findings
-                    .extend(graph::governance::private_ref_findings(
-                        &dag,
-                        &graph::governance::load_governance(&project_dir),
-                    ));
-                report.lint = Some(lint);
+                report.lint = Some(lint_project(&dag, &project_dir, &lint_config));
             }
         }
         Err(e) => record("summary", e),
@@ -1311,6 +1317,7 @@ fn run_ci_annotations_command(
     out: Option<&PathBuf>,
     post: bool,
     report_id: &str,
+    lint_disable: &[String],
 ) -> Result<()> {
     use dbt_lineage::ci::annotations as ann;
 
@@ -1321,13 +1328,10 @@ fn run_ci_annotations_command(
     let project_dir = project_dir
         .canonicalize()
         .unwrap_or_else(|_| project_dir.to_path_buf());
+    let config =
+        graph::lint::LintConfig::with_disabled(lint_disable).map_err(anyhow::Error::msg)?;
     let dag = build_dag(&project_dir, manifest, false)?;
-    let mut lint = graph::lint::lint(&dag, &graph::lint::LintConfig::default());
-    lint.findings
-        .extend(graph::governance::private_ref_findings(
-            &dag,
-            &graph::governance::load_governance(&project_dir),
-        ));
+    let lint = lint_project(&dag, &project_dir, &config);
     let locations = repo_locations(&dag, &project_dir);
 
     let mut buf: Vec<u8> = Vec::new();
