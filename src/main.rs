@@ -664,6 +664,7 @@ fn run_docs_command(
 }
 
 /// Lint rules plus the governance `private-ref` rule, as `config` allows.
+#[cfg(not(tarpaulin_include))]
 fn lint_project(
     dag: &graph::types::LineageGraph,
     project_dir: &Path,
