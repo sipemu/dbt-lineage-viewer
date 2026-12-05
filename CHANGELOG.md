@@ -5,6 +5,8 @@ Notable changes per release. Full per-release notes live on the
 
 ## [Unreleased]
 
+## [0.20.0] – 2026-12-05
+
 ### Added
 
 - `ci report --lint-disable <rules>` and `ci annotations --lint-disable
