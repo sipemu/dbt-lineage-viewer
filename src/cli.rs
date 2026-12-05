@@ -260,11 +260,18 @@ pub enum Command {
         #[arg(short = 'o', long, default_value = "text")]
         output: LintOutputFormat,
 
-        /// Disable a rule (repeatable). Available: unused-source, undefined-source,
-        /// dead-end-model, missing-description, model-without-source, circular-ref,
-        /// private-ref. Comma-separated lists work too.
+        /// Disable rules (repeatable or comma-separated), after
+        /// `dbt-lineage.yml`. On by default: unused-source, undefined-source,
+        /// dead-end-model, missing-description, model-without-source,
+        /// circular-ref, private-ref, deprecated-ref.
         #[arg(long = "disable", value_delimiter = ',')]
         disable: Vec<String>,
+        /// Enable opt-in rules (`all` for every rule): source-outside-staging,
+        /// staging-on-staging, source-and-model-join, rejoined-upstream,
+        /// model-fanout, root-model, naming-convention,
+        /// public-model-without-contract.
+        #[arg(long = "enable", value_delimiter = ',')]
+        enable: Vec<String>,
     },
 
     /// Test coverage map: which models have which tests, column coverage gaps.
@@ -586,6 +593,10 @@ pub enum CiAction {
         /// `lint --disable`, e.g. `dead-end-model,missing-description`
         #[arg(long, value_delimiter = ',')]
         lint_disable: Vec<String>,
+        /// Opt-in lint rules to turn on (comma-separated), same names as
+        /// `lint --enable`
+        #[arg(long, value_delimiter = ',')]
+        lint_enable: Vec<String>,
         /// Report sections to leave out of the Markdown (comma-separated).
         /// Hidden sections still count for `--fail-on`
         #[arg(long, value_enum, value_delimiter = ',')]
@@ -638,6 +649,10 @@ pub enum CiAction {
         /// `lint --disable`
         #[arg(long, value_delimiter = ',')]
         lint_disable: Vec<String>,
+        /// Opt-in lint rules to turn on (comma-separated), same names as
+        /// `lint --enable`
+        #[arg(long, value_delimiter = ',')]
+        lint_enable: Vec<String>,
     },
 }
 

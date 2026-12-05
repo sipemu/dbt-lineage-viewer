@@ -20,6 +20,10 @@ pub struct SourceDefinition {
     pub description: Option<String>,
     #[serde(default)]
     pub tables: Vec<SourceTable>,
+    #[serde(default)]
+    pub meta: Option<serde_yaml::Value>,
+    #[serde(default)]
+    pub config: Option<MetaConfig>,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -29,6 +33,17 @@ pub struct SourceTable {
     pub description: Option<String>,
     #[serde(default)]
     pub columns: Vec<ColumnDefinition>,
+    #[serde(default)]
+    pub meta: Option<serde_yaml::Value>,
+    #[serde(default)]
+    pub config: Option<MetaConfig>,
+}
+
+/// A `config:` block read only for its `meta`.
+#[derive(Debug, Deserialize, Clone, Default)]
+pub struct MetaConfig {
+    #[serde(default)]
+    pub meta: Option<serde_yaml::Value>,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -74,6 +89,11 @@ pub struct ModelDefinition {
     /// highest.
     #[serde(default)]
     pub latest_version: Option<serde_yaml::Value>,
+    #[serde(default)]
+    pub meta: Option<serde_yaml::Value>,
+    /// Date after which dbt warns on refs to this model.
+    #[serde(default)]
+    pub deprecation_date: Option<serde_yaml::Value>,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -83,6 +103,8 @@ pub struct ModelVersion {
     /// File (without `.sql`) defining this version; default `<model>_v<v>`.
     #[serde(default)]
     pub defined_in: Option<String>,
+    #[serde(default)]
+    pub deprecation_date: Option<serde_yaml::Value>,
 }
 
 /// A version identifier as dbt writes it in unique ids (`2`, `2.1`, `beta`).
@@ -115,6 +137,26 @@ pub struct ModelConfig {
     pub access: Option<String>,
     #[serde(default)]
     pub group: Option<String>,
+    #[serde(default)]
+    pub meta: Option<serde_yaml::Value>,
+}
+
+/// Rules listed under `meta: {dbt_lineage: {ignore: [...]}}` in any of the
+/// given `meta` blocks (resource-level and `config.meta`).
+pub fn lint_ignores<'a>(
+    metas: impl IntoIterator<Item = Option<&'a serde_yaml::Value>>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for meta in metas.into_iter().flatten() {
+        match meta.get("dbt_lineage").and_then(|d| d.get("ignore")) {
+            Some(serde_yaml::Value::String(s)) => out.push(s.clone()),
+            Some(serde_yaml::Value::Sequence(seq)) => {
+                out.extend(seq.iter().filter_map(|v| v.as_str().map(str::to_string)))
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 #[derive(Debug, Deserialize, Clone)]

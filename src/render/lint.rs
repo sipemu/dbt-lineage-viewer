@@ -27,13 +27,24 @@ pub fn render_lint_text_to_writer<W: Write>(report: &LintReport, w: &mut W) {
         infos
     )
     .unwrap();
+    let width = report
+        .findings
+        .iter()
+        .map(|f| f.rule.len())
+        .max()
+        .unwrap_or(0);
     for f in &report.findings {
         let tag = match f.severity {
             LintSeverity::Error => "ERROR".red().bold(),
             LintSeverity::Warning => "WARN ".yellow().bold(),
             LintSeverity::Info => "INFO ".dimmed(),
         };
-        writeln!(w, "  [{}] {:<22} {} — {}", tag, f.rule, f.label, f.message).unwrap();
+        writeln!(
+            w,
+            "  [{}] {:<width$} {} — {}",
+            tag, f.rule, f.label, f.message
+        )
+        .unwrap();
     }
 }
 
