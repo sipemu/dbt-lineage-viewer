@@ -35,6 +35,8 @@ The job clones with `GIT_DEPTH: "0"` and fetches the MR target branch when it is
 | `manifest` | string | `""` | Optional compiled `manifest.json` |
 | `fail-on` | string | `lint-errors` | Comma-separated `lint-errors`, `plan-empty`, `manifest-stale`, `breaking-changes`, or `never` |
 | `comment` | boolean | `true` | Post the sticky MR note |
+| `lint-disable` | string | `""` | Comma-separated lint rules to turn off in the note and Code Quality, e.g. `dead-end-model,missing-description` |
+| `hide-sections` | string | `""` | Comma-separated note sections to leave out: `breaking-changes`, `changes`, `column-impact`, `gaps`, `verify`, `impact`, `plan`, `manifest`, `lint`, `summary`. They still count for `fail-on` |
 
 To change anything else (rules, tags, `needs`), define a job named `dbt-lineage` in your `.gitlab-ci.yml`; GitLab merges its keys into the component's job.
 

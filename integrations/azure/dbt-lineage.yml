@@ -17,6 +17,12 @@ parameters:
   - name: comment
     type: boolean
     default: true
+  - name: lintDisable
+    type: string
+    default: ""
+  - name: hideSections
+    type: string
+    default: ""
   - name: image
     type: string
     default: ghcr.io/sipemu/dbt-lineage:v0
@@ -31,11 +37,17 @@ steps:
         -e DBT_LINEAGE_BASE="${{ parameters.base }}" \
         -e DBT_LINEAGE_FAIL_ON="${{ parameters.failOn }}" \
         -e DBT_LINEAGE_COMMENT="${{ parameters.comment }}" \
+        -e DBT_LINEAGE_LINT_DISABLE="${{ parameters.lintDisable }}" \
+        -e DBT_LINEAGE_HIDE_SECTIONS="${{ parameters.hideSections }}" \
         --entrypoint sh "${{ parameters.image }}" -c '
+          set -- -p "$DBT_LINEAGE_PROJECT_DIR"
+          [ -n "$DBT_LINEAGE_LINT_DISABLE" ] && set -- "$@" --lint-disable "$DBT_LINEAGE_LINT_DISABLE"
+          hide=""
+          [ -n "$DBT_LINEAGE_HIDE_SECTIONS" ] && hide="--hide-sections=$DBT_LINEAGE_HIDE_SECTIONS"
           rc=0
-          dbt-lineage ci report -p "$DBT_LINEAGE_PROJECT_DIR" --base "$DBT_LINEAGE_BASE" \
+          dbt-lineage ci report "$@" ${hide:+"$hide"} --base "$DBT_LINEAGE_BASE" \
             --fail-on "$DBT_LINEAGE_FAIL_ON" --out dbt-lineage-report.md || rc=$?
-          dbt-lineage ci annotations --format azure -p "$DBT_LINEAGE_PROJECT_DIR" || true
+          dbt-lineage ci annotations --format azure "$@" || true
           case "$DBT_LINEAGE_COMMENT" in
             [Tt]rue)
               if [ -n "${SYSTEM_PULLREQUEST_PULLREQUESTID:-}" ] && [ -f dbt-lineage-report.md ]; then

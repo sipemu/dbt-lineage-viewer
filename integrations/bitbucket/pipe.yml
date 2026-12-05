@@ -26,6 +26,10 @@ variables:
     default: 'true'
   - name: REPORT_ID
     default: 'dbt-lineage'
+  - name: LINT_DISABLE
+    default: ''
+  - name: HIDE_SECTIONS
+    default: ''
   - name: DEBUG
     default: 'false'
 tags:

@@ -5,6 +5,24 @@ Notable changes per release. Full per-release notes live on the
 
 ## [Unreleased]
 
+### Added
+
+- `ci report --lint-disable <rules>` and `ci annotations --lint-disable
+  <rules>` turn lint rules off (same names as `lint --disable`, which now
+  also takes a comma-separated list). Action input `lint-disable`, GitLab
+  input `lint-disable`, Bitbucket `LINT_DISABLE`, Azure `lintDisable`; the
+  action applies it to the lint SARIF too (#71).
+- `ci report --hide-sections <sections>` leaves sections out of the Markdown
+  (`breaking-changes`, `changes`, `column-impact`, `gaps`, `verify`,
+  `impact`, `plan`, `manifest`, `lint`, `summary`); hidden sections still
+  count for `--fail-on`. Action/GitLab input `hide-sections`, Bitbucket
+  `HIDE_SECTIONS`, Azure `hideSections` (#71).
+
+### Changed
+
+- The **Lineage may be incomplete** table is collapsed in a `<details>`
+  block under its model count (#71).
+
 ## [0.19.0] – 2026-11-07
 
 ### Added

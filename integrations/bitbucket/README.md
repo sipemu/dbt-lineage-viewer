@@ -17,6 +17,8 @@ Add the following snippet to the script section of your `bitbucket-pipelines.yml
     # COMMENT: '<boolean>' # Optional.
     # INSIGHTS: '<boolean>' # Optional.
     # REPORT_ID: '<string>' # Optional.
+    # LINT_DISABLE: '<string>' # Optional.
+    # HIDE_SECTIONS: '<string>' # Optional.
     # DEBUG: '<boolean>' # Optional.
 ```
 
@@ -34,6 +36,8 @@ Pin the full version as above for repeatable builds. `:0.19` follows patch relea
 | `COMMENT` | Post or update the sticky PR comment. Default: `true` |
 | `INSIGHTS` | Publish the Code Insights report and annotations on the commit. Default: `true` |
 | `REPORT_ID` | Code Insights report id (`[A-Za-z0-9._-]`, at most 100 characters). Use one per dbt project when a repository has several. Default: `dbt-lineage` |
+| `LINT_DISABLE` | Comma-separated lint rules to turn off in the comment and Code Insights, e.g. `dead-end-model,missing-description`. Default: none. |
+| `HIDE_SECTIONS` | Comma-separated comment sections to leave out: `breaking-changes`, `changes`, `column-impact`, `gaps`, `verify`, `impact`, `plan`, `manifest`, `lint`, `summary`. They still count for `FAIL_ON`. Default: none. |
 | `DEBUG` | Print the commands the pipe runs. Default: `false` |
 
 ## Details

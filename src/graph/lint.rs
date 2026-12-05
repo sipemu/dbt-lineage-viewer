@@ -45,6 +45,9 @@ pub struct LintConfig {
     pub missing_description: bool,
     pub model_without_source: bool,
     pub circular_ref: bool,
+    /// Governance rule: not run by [`lint`]; callers add
+    /// `governance::private_ref_findings` when it is on.
+    pub private_ref: bool,
 }
 
 impl Default for LintConfig {
@@ -56,7 +59,46 @@ impl Default for LintConfig {
             missing_description: true,
             model_without_source: true,
             circular_ref: true,
+            private_ref: true,
         }
+    }
+}
+
+/// Rule names accepted by [`LintConfig::with_disabled`].
+pub const RULES: &[&str] = &[
+    "unused-source",
+    "undefined-source",
+    "dead-end-model",
+    "missing-description",
+    "model-without-source",
+    "circular-ref",
+    "private-ref",
+];
+
+impl LintConfig {
+    /// Default config with the named rules turned off. Errors on an unknown name.
+    pub fn with_disabled<S: AsRef<str>>(rules: &[S]) -> Result<Self, String> {
+        let mut config = Self::default();
+        for rule in rules {
+            let flag = match rule.as_ref().trim() {
+                "unused-source" => &mut config.unused_source,
+                "undefined-source" => &mut config.undefined_source,
+                "dead-end-model" => &mut config.dead_end_model,
+                "missing-description" => &mut config.missing_description,
+                "model-without-source" => &mut config.model_without_source,
+                "circular-ref" => &mut config.circular_ref,
+                "private-ref" => &mut config.private_ref,
+                "" => continue,
+                other => {
+                    return Err(format!(
+                        "unknown lint rule: {other} (available: {})",
+                        RULES.join(", ")
+                    ))
+                }
+            };
+            *flag = false;
+        }
+        Ok(config)
     }
 }
 
@@ -371,5 +413,15 @@ mod tests {
         };
         let report = lint(&g, &config);
         assert!(!report.findings.iter().any(|f| f.rule == "unused-source"));
+    }
+
+    #[test]
+    fn test_with_disabled() {
+        let config = LintConfig::with_disabled(&["dead-end-model", " private-ref", ""]).unwrap();
+        assert!(!config.dead_end_model);
+        assert!(!config.private_ref);
+        assert!(config.unused_source && config.missing_description);
+        let err = LintConfig::with_disabled(&["dead-end"]).unwrap_err();
+        assert!(err.contains("unknown lint rule: dead-end"));
     }
 }
