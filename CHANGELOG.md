@@ -47,7 +47,7 @@ Notable changes per release. Full per-release notes live on the
   section lists unit tests on a changed model or reading one through
   `given`, since their fixtures may need updating (#79).
 - Saved queries (`saved_queries` in `manifest.json`) are lineage nodes
-  downstream of their metrics (#79).
+  downstream of their metrics, selectable with `saved_query:` (#79).
 
 ### Fixed
 

@@ -5,7 +5,7 @@
 //! - graph operators: `+m` (m and its ancestors), `m+` (descendants),
 //!   `2+m` / `m+1` (limited depth), `@m` (descendants and their ancestors);
 //! - methods: `fqn` (default), `tag`, `path`, `file`, `package`,
-//!   `config.materialized`, `source`, `resource_type`, `exposure`, `metric`,
+//!   `config.materialized`, `source`, `resource_type`, `exposure`, `metric`, `saved_query`,
 //!   `access`, `group`; values take `*` and `?` wildcards.
 //!
 //! A bare value is a path when it contains `/` or ends in `.sql`/`.py`,
@@ -46,6 +46,7 @@ pub enum Method {
     ResourceType,
     Exposure,
     Metric,
+    SavedQuery,
     Access,
     Group,
 }
@@ -63,6 +64,7 @@ impl Method {
             "resource_type" => Method::ResourceType,
             "exposure" => Method::Exposure,
             "metric" => Method::Metric,
+            "saved_query" => Method::SavedQuery,
             "access" => Method::Access,
             "group" => Method::Group,
             "state" | "result" | "source_status" => {
@@ -78,7 +80,7 @@ impl Method {
             other => {
                 return Err(format!(
                     "unknown selector method `{other}:` (supported: fqn, tag, path, file, package, \
-                     config.materialized, source, resource_type, exposure, metric, access, group)"
+                     config.materialized, source, resource_type, exposure, metric, saved_query, access, group)"
                 ))
             }
         })
@@ -279,6 +281,7 @@ fn matches(node: &NodeData, c: &Criterion, ctx: &SelectContext) -> bool {
         Method::ResourceType => node.node_type.label() == v,
         Method::Exposure => node.node_type == NodeType::Exposure && glob(v, &node.label),
         Method::Metric => node.node_type == NodeType::Metric && glob(v, &node.label),
+        Method::SavedQuery => node.node_type == NodeType::SavedQuery && glob(v, &node.label),
         Method::Access => {
             // dbt's default access is `protected`.
             node.node_type == NodeType::Model
@@ -575,6 +578,7 @@ mod tests {
         );
         assert_eq!(sel("resource_type:exposure", &CTX), ["report"]);
         assert_eq!(sel("exposure:report", &CTX), ["report"]);
+        assert!(sel("saved_query:*", &CTX).is_empty());
         assert_eq!(
             sel("+exposure:report,resource_type:model", &CTX),
             ["int_orders", "orders", "stg_orders"]
