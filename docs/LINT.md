@@ -53,6 +53,7 @@ lint:
   layer_prefixes: {staging: stg_, intermediate: int_, marts: fct_}
 ci:
   hide_sections: [gaps]
+  changed_model_checks: [description, tests]   # default: description, tests, primary-key, contract
 ```
 
 Command-line flags apply on top: `--enable`/`--disable` (`--lint-enable`/`--lint-disable` on `ci report` and `ci annotations`) after the file's lists, and `--hide-sections` in addition to the file's. Unknown keys and rule names are errors, so a typo doesn't silently do nothing. `layer_prefixes` replaces the default map.

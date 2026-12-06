@@ -39,7 +39,7 @@ steps:
 | --- | --- | --- |
 | `projectDir` | `.` | dbt project directory |
 | `base` | `auto` | Base ref; `auto` = PR target branch (`System.PullRequest.TargetBranch`) |
-| `failOn` | `lint-errors` | `lint-errors`, `plan-empty`, `manifest-stale`, `breaking-changes`, or `never` |
+| `failOn` | `lint-errors` | Comma-separated `lint-errors`, `new-lint-errors`, `changed-models`, `plan-empty`, `manifest-stale`, `breaking-changes`, `verify-missed`, or `never` |
 | `comment` | `true` | Post the sticky PR comment |
 | `lintDisable` | `""` | Comma-separated lint rules to turn off, e.g. `dead-end-model,missing-description` |
 | `hideSections` | `""` | Comma-separated comment sections to leave out, e.g. `lint,gaps` (see `dbt-lineage ci report --help`). They still count for `failOn` |

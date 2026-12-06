@@ -88,6 +88,10 @@ pub enum FailOn {
     BreakingChanges,
     /// `--verify` found a dependency in manifest.json that parsing missed.
     VerifyMissed,
+    /// An error-severity lint finding this PR introduces (needs a base ref).
+    NewLintErrors,
+    /// A model the PR adds or modifies fails a changed-models check.
+    ChangedModels,
     /// Never fail (report only).
     Never,
 }
@@ -99,6 +103,8 @@ pub enum ReportSection {
     BreakingChanges,
     /// Changed nodes vs. the base ref.
     Changes,
+    /// Checks on the models the PR adds or modifies.
+    ChangedModels,
     /// Downstream users of changed columns.
     ColumnImpact,
     /// "Lineage may be incomplete".
@@ -143,6 +149,10 @@ pub struct CiReport {
     pub errors: Vec<SectionError>,
     /// Sections left out of the Markdown; they still count for `--fail-on`.
     pub hidden: Vec<ReportSection>,
+    /// Lint findings this PR introduces or fixes (needs a base ref).
+    pub lint_delta: Option<crate::graph::pr_checks::LintDelta>,
+    /// Added or modified models and the checks they fail.
+    pub changed_models: Vec<crate::graph::pr_checks::ChangedModel>,
 }
 
 impl CiReport {
@@ -172,6 +182,32 @@ impl CiReport {
                             "parsing missed {} dependencies and {} models that dbt records",
                             v.missing.len(),
                             v.only_in_manifest.len()
+                        ));
+                    }
+                }
+                FailOn::NewLintErrors => {
+                    if let (Some(lint), Some(delta)) = (&self.lint, &self.lint_delta) {
+                        let n = lint
+                            .findings
+                            .iter()
+                            .filter(|f| f.severity == LintSeverity::Error && delta.is_new(f))
+                            .count();
+                        if n > 0 {
+                            out.push(format!(
+                                "this PR introduces {n} error-severity lint finding(s)"
+                            ));
+                        }
+                    }
+                }
+                FailOn::ChangedModels => {
+                    let n = self
+                        .changed_models
+                        .iter()
+                        .filter(|m| !m.missing.is_empty())
+                        .count();
+                    if n > 0 {
+                        out.push(format!(
+                            "{n} changed model(s) fail the changed-models checks"
                         ));
                     }
                 }
@@ -237,6 +273,9 @@ pub fn render_markdown(report: &CiReport) -> String {
             render_column_impact_section(&mut md, diff);
         }
     }
+    if shown(ReportSection::ChangedModels) {
+        render_changed_models_section(&mut md, &report.changed_models);
+    }
     if shown(ReportSection::Gaps) {
         render_gaps_section(&mut md, &report.lineage_gaps);
     }
@@ -270,7 +309,7 @@ pub fn render_markdown(report: &CiReport) -> String {
         render_manifest_section(&mut md, check);
     }
     if let Some(lint) = report.lint.as_ref().filter(|_| shown(ReportSection::Lint)) {
-        render_lint_section(&mut md, lint);
+        render_lint_section(&mut md, lint, report.lint_delta.as_ref());
     }
     if let Some(summary) = report
         .summary
@@ -462,27 +501,111 @@ fn render_manifest_section(md: &mut String, check: &ManifestCheckReport) {
     );
 }
 
-fn render_lint_section(md: &mut String, lint: &LintReport) {
-    let errors = lint.count_by_severity(LintSeverity::Error);
-    let warnings = lint.count_by_severity(LintSeverity::Warning);
-    let infos = lint.count_by_severity(LintSeverity::Info);
+fn render_changed_models_section(
+    md: &mut String,
+    models: &[crate::graph::pr_checks::ChangedModel],
+) {
+    if models.is_empty() {
+        return;
+    }
+    let failing: Vec<_> = models.iter().filter(|m| !m.missing.is_empty()).collect();
+    let _ = writeln!(md, "### Changed models\n");
+    if failing.is_empty() {
+        let _ = writeln!(
+            md,
+            "✅ All {} added or modified models pass the checks.\n",
+            models.len()
+        );
+        return;
+    }
+    let _ = writeln!(
+        md,
+        "**{}** of {} added or modified models are missing something:\n",
+        failing.len(),
+        models.len()
+    );
+    let _ = writeln!(md, "| Model | Status | Missing |");
+    let _ = writeln!(md, "| --- | --- | --- |");
+    for m in failing.iter().take(MAX_ROWS) {
+        let _ = writeln!(
+            md,
+            "| `{}` | {} | {} |",
+            m.model,
+            m.status.label(),
+            m.missing.join(", ")
+        );
+    }
+    if failing.len() > MAX_ROWS {
+        let _ = writeln!(md, "\n…and {} more.", failing.len() - MAX_ROWS);
+    }
+    md.push('\n');
+}
+
+fn render_lint_section(
+    md: &mut String,
+    lint: &LintReport,
+    delta: Option<&crate::graph::pr_checks::LintDelta>,
+) {
     let _ = writeln!(md, "### Lint\n");
+    if let Some(delta) = delta {
+        let (new, existing): (Vec<_>, Vec<_>) = lint.findings.iter().partition(|f| delta.is_new(f));
+        if new.is_empty() {
+            let _ = write!(md, "No new findings in this PR");
+        } else {
+            let _ = write!(md, "**{}** new in this PR", new.len());
+        }
+        let _ = writeln!(
+            md,
+            " · **{}** fixed · {} existing\n",
+            delta.fixed.len(),
+            existing.len()
+        );
+        if !new.is_empty() {
+            lint_table(md, &new);
+            md.push('\n');
+        }
+        if !delta.fixed.is_empty() {
+            let fixed: Vec<_> = delta.fixed.iter().collect();
+            let _ = writeln!(md, "<details><summary>Fixed ({})</summary>\n", fixed.len());
+            lint_table(md, &fixed);
+            let _ = writeln!(md, "\n</details>\n");
+        }
+        if !existing.is_empty() {
+            let _ = writeln!(
+                md,
+                "<details><summary>Existing findings ({})</summary>\n",
+                existing.len()
+            );
+            lint_table(md, &existing);
+            let _ = writeln!(md, "\n</details>\n");
+        }
+        return;
+    }
     if lint.is_clean() {
         let _ = writeln!(md, "No findings.\n");
         return;
     }
     let _ = writeln!(
         md,
-        "**{errors}** error(s) · **{warnings}** warning(s) · **{infos}** info\n"
+        "**{}** error(s) · **{}** warning(s) · **{}** info\n",
+        lint.count_by_severity(LintSeverity::Error),
+        lint.count_by_severity(LintSeverity::Warning),
+        lint.count_by_severity(LintSeverity::Info)
     );
-    // Errors first, then warnings, then info.
-    let mut findings: Vec<_> = lint.findings.iter().collect();
+    let findings: Vec<_> = lint.findings.iter().collect();
+    let _ = writeln!(md, "<details><summary>Findings</summary>\n");
+    lint_table(md, &findings);
+    let _ = writeln!(md, "\n</details>\n");
+}
+
+/// Findings as a Markdown table, errors first, at most [`MAX_ROWS`] rows.
+fn lint_table(md: &mut String, findings: &[&crate::graph::lint::LintFinding]) {
+    let mut findings = findings.to_vec();
     findings.sort_by_key(|f| match f.severity {
         LintSeverity::Error => 0,
         LintSeverity::Warning => 1,
         LintSeverity::Info => 2,
     });
-    let _ = writeln!(md, "<details><summary>Findings</summary>\n");
     let _ = writeln!(md, "| Severity | Rule | Node | Message |");
     let _ = writeln!(md, "| --- | --- | --- | --- |");
     for f in findings.iter().take(MAX_ROWS) {
@@ -502,7 +625,6 @@ fn render_lint_section(md: &mut String, lint: &LintReport) {
     if findings.len() > MAX_ROWS {
         let _ = writeln!(md, "\n…and {} more.", findings.len() - MAX_ROWS);
     }
-    let _ = writeln!(md, "\n</details>\n");
 }
 
 fn render_summary_section(md: &mut String, summary: &SummaryReport) {
@@ -678,6 +800,71 @@ mod tests {
         ));
         assert!(md.contains("<details><summary>1 model(s)</summary>"));
         assert!(!render_markdown(&CiReport::default()).contains("may be incomplete"));
+    }
+
+    #[test]
+    fn lint_split_into_new_fixed_existing() {
+        use crate::graph::pr_checks::LintDelta;
+        let f = |rule: &'static str, label: &str, severity| LintFinding {
+            rule,
+            severity,
+            unique_id: format!("model.{label}"),
+            label: label.into(),
+            message: "m".into(),
+        };
+        let report = CiReport {
+            lint: Some(LintReport {
+                findings: vec![
+                    f("undefined-source", "new_err", LintSeverity::Error),
+                    f("dead-end-model", "old", LintSeverity::Info),
+                ],
+            }),
+            lint_delta: Some(LintDelta {
+                new: [("undefined-source".to_string(), "new_err".to_string())].into(),
+                fixed: vec![f("dead-end-model", "gone", LintSeverity::Info)],
+            }),
+            ..Default::default()
+        };
+        let md = render_markdown(&report);
+        assert!(md.contains("**1** new in this PR · **1** fixed · 1 existing"));
+        assert!(md.contains("<details><summary>Fixed (1)</summary>"));
+        assert!(md.contains("<details><summary>Existing findings (1)</summary>"));
+        // The new finding is in the visible table, before the first <details>.
+        let new_at = md.find("`new_err`").unwrap();
+        assert!(new_at < md.find("<details>").unwrap());
+        assert_eq!(report.failures(&[FailOn::NewLintErrors]).len(), 1);
+
+        let mut clean = report;
+        clean.lint_delta = Some(LintDelta::default());
+        assert!(render_markdown(&clean).contains("No new findings in this PR"));
+        assert!(clean.failures(&[FailOn::NewLintErrors]).is_empty());
+        assert_eq!(clean.failures(&[FailOn::LintErrors]).len(), 1);
+    }
+
+    #[test]
+    fn changed_models_section() {
+        use crate::graph::pr_checks::ChangedModel;
+        let m = |model: &str, missing: Vec<&'static str>| ChangedModel {
+            model: model.into(),
+            status: DiffStatus::Added,
+            missing,
+        };
+        let report = CiReport {
+            changed_models: vec![m("ok", vec![]), m("bare", vec!["description", "tests"])],
+            ..Default::default()
+        };
+        let md = render_markdown(&report);
+        assert!(md.contains("### Changed models"));
+        assert!(md.contains("**1** of 2 added or modified models"));
+        assert!(md.contains("| `bare` | added | description, tests |"));
+        assert_eq!(report.failures(&[FailOn::ChangedModels]).len(), 1);
+
+        let all_ok = CiReport {
+            changed_models: vec![m("ok", vec![])],
+            ..Default::default()
+        };
+        assert!(render_markdown(&all_ok).contains("✅ All 1 added or modified models pass"));
+        assert!(all_ok.failures(&[FailOn::ChangedModels]).is_empty());
     }
 
     #[test]

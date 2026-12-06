@@ -237,7 +237,7 @@ class PipeTest(unittest.TestCase):
     def test_invalid_variable_fails_fast(self):
         p, requests = self.run_pipe(FAIL_ON="sometimes")
         self.assertEqual(p.returncode, 1)
-        self.assertIn("FAIL_ON must be one of", p.stdout)
+        self.assertIn("FAIL_ON must be a comma-separated list of", p.stdout)
         self.assertEqual(requests, [])
 
 

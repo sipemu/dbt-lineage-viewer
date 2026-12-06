@@ -16,7 +16,7 @@ use serde::Serialize;
 
 use super::lint::{LintFinding, LintSeverity};
 use super::types::{EdgeType, LineageGraph, NodeType};
-use crate::parser::yaml_schema::{lint_ignores, SchemaFile};
+use crate::parser::yaml_schema::{lint_ignores, project_schemas as schema_files};
 
 /// Governance settings of one model.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -44,23 +44,6 @@ impl ModelGovernance {
 
 /// Model name → governance settings.
 pub type Governance = BTreeMap<String, ModelGovernance>;
-
-/// Every parseable schema YAML of the project at `root`.
-fn schema_files(root: &Path) -> Vec<SchemaFile> {
-    let Ok(project) = crate::parser::project::DbtProject::load(root) else {
-        return Vec::new();
-    };
-    let paths = project.resolve_paths(root);
-    let Ok(files) = crate::parser::discovery::discover_files(&paths) else {
-        return Vec::new();
-    };
-    files
-        .yaml_files
-        .iter()
-        .filter_map(|path| std::fs::read_to_string(path).ok())
-        .filter_map(|content| crate::parser::yaml_schema::parse_schema_file(&content).ok())
-        .collect()
-}
 
 /// A YAML scalar (`2025-01-01`, quoted or not) as text.
 fn scalar_string(v: &serde_yaml::Value) -> String {

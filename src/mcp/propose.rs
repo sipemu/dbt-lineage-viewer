@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Result};
 
-use crate::parser::yaml_schema::{parse_schema_file, ModelDefinition, TestDefinition};
+use crate::parser::yaml_schema::{parse_schema_file, ModelDefinition};
 
 /// What `propose_test` was asked to do.
 #[derive(Debug, Clone)]
@@ -558,13 +558,8 @@ pub fn count_tests(model: &ModelDefinition, column: &str, kind: &str) -> usize {
         .columns
         .iter()
         .filter(|c| c.name == column)
-        .flat_map(|c| c.tests.iter())
-        .filter(|t| match t {
-            TestDefinition::Simple(s) => s == kind,
-            TestDefinition::Complex(v) => v
-                .as_mapping()
-                .is_some_and(|m| m.iter().next().and_then(|(k, _)| k.as_str()) == Some(kind)),
-        })
+        .flat_map(|c| c.all_tests())
+        .filter(|t| t.name() == kind)
         .count()
 }
 

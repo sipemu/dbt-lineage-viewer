@@ -34,6 +34,19 @@ Notable changes per release. Full per-release notes live on the
 - `deprecated-ref` (on by default): a warning for refs to a model or model
   version past its `deprecation_date`, info while the date is ahead (#79).
 - [`docs/LINT.md`](docs/LINT.md): every rule, the config file and ignores.
+- PR-scoped lint: with a base ref, `ci report` lints base and head and shows
+  the findings the PR introduces first, then fixed and existing ones
+  (collapsed). `--fail-on new-lint-errors` fails only on new errors (#73).
+- **Changed models** report section: each added or modified model is
+  checked for a description, tests, a key test and, when public, a
+  contract. `--fail-on changed-models`; choose checks with
+  `ci.changed_model_checks` (#74).
+
+### Fixed
+
+- `coverage` counts dbt 1.8+ `data_tests:` and model-level tests.
+- Bitbucket Pipe: `FAIL_ON` accepts comma-separated lists and
+  `verify-missed`.
 
 ## [0.20.0] – 2026-12-05
 
