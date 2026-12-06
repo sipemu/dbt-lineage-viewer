@@ -118,7 +118,16 @@ impl Analysis {
     }
 
     pub fn from_graph(project_dir: PathBuf, graph: LineageGraph) -> Self {
-        let lint = crate::graph::lint::lint(&graph, &crate::graph::lint::LintConfig::default());
+        // A broken dbt-lineage.yml shouldn't take diagnostics down: use defaults.
+        let config = crate::config::Config::load(&project_dir)
+            .and_then(|c| c.lint_config::<String>(&[], &[]))
+            .unwrap_or_default();
+        let lint = crate::graph::lint::lint_with_yaml(
+            &graph,
+            &crate::graph::governance::load_governance(&project_dir),
+            &crate::graph::governance::load_lint_ignores(&project_dir),
+            &config,
+        );
         let locations = Locations::from_graph(&graph, &project_dir, "");
         Self {
             project_dir,

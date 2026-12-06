@@ -119,7 +119,8 @@ fn run(cli: Cli) -> Result<()> {
                 manifest,
                 output,
                 disable,
-            } => run_lint_command(project_dir, manifest.as_ref(), output, disable),
+                enable,
+            } => run_lint_command(project_dir, manifest.as_ref(), output, disable, enable),
             Command::Macros {
                 project_dir,
                 output,
@@ -261,6 +262,7 @@ fn run(cli: Cli) -> Result<()> {
                     fail_on,
                     no_lint,
                     lint_disable,
+                    lint_enable,
                     hide_sections,
                     verify,
                     base_manifest,
@@ -274,6 +276,7 @@ fn run(cli: Cli) -> Result<()> {
                     fail_on,
                     no_lint: *no_lint,
                     lint_disable,
+                    lint_enable,
                     hide_sections,
                     verify: *verify,
                     base_manifest: base_manifest.as_ref(),
@@ -287,15 +290,18 @@ fn run(cli: Cli) -> Result<()> {
                     post,
                     report_id,
                     lint_disable,
-                } => run_ci_annotations_command(
-                    *format,
-                    project_dir,
-                    manifest.as_ref(),
-                    out.as_ref(),
-                    *post,
-                    report_id,
-                    lint_disable,
-                ),
+                    lint_enable,
+                } => lint_config(project_dir, lint_disable, lint_enable).and_then(|lint| {
+                    run_ci_annotations_command(
+                        *format,
+                        project_dir,
+                        manifest.as_ref(),
+                        out.as_ref(),
+                        *post,
+                        report_id,
+                        &lint,
+                    )
+                }),
             },
         };
     }
@@ -663,23 +669,29 @@ fn run_docs_command(
     Ok(())
 }
 
-/// Lint rules plus the governance `private-ref` rule, as `config` allows.
+/// Lint settings from `dbt-lineage.yml` and the command line's `disable`/`enable`.
+#[cfg(not(tarpaulin_include))]
+fn lint_config(
+    project_dir: &Path,
+    disable: &[String],
+    enable: &[String],
+) -> Result<graph::lint::LintConfig> {
+    dbt_lineage::config::Config::load(project_dir)?.lint_config(disable, enable)
+}
+
+/// Every lint rule `config` allows, including the ones that read schema YAML.
 #[cfg(not(tarpaulin_include))]
 fn lint_project(
     dag: &graph::types::LineageGraph,
     project_dir: &Path,
     config: &graph::lint::LintConfig,
 ) -> graph::lint::LintReport {
-    let mut report = graph::lint::lint(dag, config);
-    if config.private_ref {
-        report
-            .findings
-            .extend(graph::governance::private_ref_findings(
-                dag,
-                &graph::governance::load_governance(project_dir),
-            ));
-    }
-    report
+    graph::lint::lint_with_yaml(
+        dag,
+        &graph::governance::load_governance(project_dir),
+        &graph::governance::load_lint_ignores(project_dir),
+        config,
+    )
 }
 
 /// Run the `lint` subcommand. Exits 1 if there are any error-severity findings.
@@ -689,6 +701,7 @@ fn run_lint_command(
     manifest: Option<&PathBuf>,
     output: &cli::LintOutputFormat,
     disabled: &[String],
+    enabled: &[String],
 ) -> Result<()> {
     let project_dir = project_dir
         .canonicalize()
@@ -704,7 +717,7 @@ fn run_lint_command(
         graph::builder::build_graph(&project_dir, &files)?
     };
 
-    let config = graph::lint::LintConfig::with_disabled(disabled).map_err(anyhow::Error::msg)?;
+    let config = lint_config(&project_dir, disabled, enabled)?;
     let report = lint_project(&dag, &project_dir, &config);
 
     match output {
@@ -964,6 +977,7 @@ struct CiReportArgs<'a> {
     fail_on: &'a [dbt_lineage::ci::FailOn],
     no_lint: bool,
     lint_disable: &'a [String],
+    lint_enable: &'a [String],
     hide_sections: &'a [dbt_lineage::ci::ReportSection],
     verify: bool,
     base_manifest: Option<&'a PathBuf>,
@@ -983,11 +997,11 @@ fn run_ci_report_command(args: &CiReportArgs) -> Result<()> {
         .unwrap_or_else(|_| args.project_dir.to_path_buf());
     let env: std::collections::HashMap<String, String> = std::env::vars().collect();
     let platform = Platform::detect(&env);
-    let lint_config =
-        graph::lint::LintConfig::with_disabled(args.lint_disable).map_err(anyhow::Error::msg)?;
+    let settings = dbt_lineage::config::Config::load(&project_dir)?;
+    let lint_config = settings.lint_config(args.lint_disable, args.lint_enable)?;
 
     let mut report = CiReport {
-        hidden: args.hide_sections.to_vec(),
+        hidden: settings.hidden_sections(args.hide_sections)?,
         ..CiReport::default()
     };
     let mut record = |section: &'static str, err: anyhow::Error| {
@@ -1317,7 +1331,7 @@ fn run_ci_annotations_command(
     out: Option<&PathBuf>,
     post: bool,
     report_id: &str,
-    lint_disable: &[String],
+    config: &graph::lint::LintConfig,
 ) -> Result<()> {
     use dbt_lineage::ci::annotations as ann;
 
@@ -1328,10 +1342,8 @@ fn run_ci_annotations_command(
     let project_dir = project_dir
         .canonicalize()
         .unwrap_or_else(|_| project_dir.to_path_buf());
-    let config =
-        graph::lint::LintConfig::with_disabled(lint_disable).map_err(anyhow::Error::msg)?;
     let dag = build_dag(&project_dir, manifest, false)?;
-    let lint = lint_project(&dag, &project_dir, &config);
+    let lint = lint_project(&dag, &project_dir, config);
     let locations = repo_locations(&dag, &project_dir);
 
     let mut buf: Vec<u8> = Vec::new();

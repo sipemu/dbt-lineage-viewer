@@ -5,6 +5,24 @@ Notable changes per release. Full per-release notes live on the
 
 ## [Unreleased]
 
+### Added
+
+- `dbt-lineage.yml` next to `dbt_project.yml` configures lint (`disable`,
+  `enable`, `max_fanout`, `layer_prefixes`) and the CI report
+  (`hide_sections`) for `lint`, `ci report`, `ci annotations` and the
+  language server; command-line flags apply on top. Unknown keys and rule
+  names are errors (#77).
+- Per-node lint ignores: `meta: {dbt_lineage: {ignore: [rule, …]}}` on a
+  model, source or source table (`config.meta` too) (#76).
+- Opt-in modeling rules: `source-outside-staging`, `staging-on-staging`,
+  `source-and-model-join`, `rejoined-upstream`, `model-fanout`,
+  `root-model`, `naming-convention`, `public-model-without-contract`.
+  Turn them on with `lint --enable` (`all` for every rule), `ci report
+  --lint-enable` or the config file (#78).
+- `deprecated-ref` (on by default): a warning for refs to a model or model
+  version past its `deprecation_date`, info while the date is ahead (#79).
+- [`docs/LINT.md`](docs/LINT.md): every rule, the config file and ignores.
+
 ## [0.20.0] – 2026-12-05
 
 ### Added

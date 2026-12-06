@@ -16,6 +16,7 @@ use serde::Serialize;
 
 use super::lint::{LintFinding, LintSeverity};
 use super::types::{EdgeType, LineageGraph, NodeType};
+use crate::parser::yaml_schema::{lint_ignores, SchemaFile};
 
 /// Governance settings of one model.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -26,6 +27,10 @@ pub struct ModelGovernance {
     /// Columns declared in YAML with their `data_type`, in file order.
     pub columns: Vec<(String, Option<String>)>,
     pub versions: Vec<String>,
+    /// `deprecation_date` of the model (`YYYY-MM-DD…`).
+    pub deprecation_date: Option<String>,
+    /// Version → its own `deprecation_date`.
+    pub version_deprecations: BTreeMap<String, String>,
 }
 
 impl ModelGovernance {
@@ -40,35 +45,83 @@ impl ModelGovernance {
 /// Model name → governance settings.
 pub type Governance = BTreeMap<String, ModelGovernance>;
 
-/// Collect governance settings from every schema YAML of the project at `root`.
-/// Unreadable projects yield an empty map.
-pub fn load_governance(root: &Path) -> Governance {
+/// Every parseable schema YAML of the project at `root`.
+fn schema_files(root: &Path) -> Vec<SchemaFile> {
     let Ok(project) = crate::parser::project::DbtProject::load(root) else {
-        return Governance::new();
+        return Vec::new();
     };
     let paths = project.resolve_paths(root);
     let Ok(files) = crate::parser::discovery::discover_files(&paths) else {
-        return Governance::new();
+        return Vec::new();
     };
+    files
+        .yaml_files
+        .iter()
+        .filter_map(|path| std::fs::read_to_string(path).ok())
+        .filter_map(|content| crate::parser::yaml_schema::parse_schema_file(&content).ok())
+        .collect()
+}
+
+/// A YAML scalar (`2025-01-01`, quoted or not) as text.
+fn scalar_string(v: &serde_yaml::Value) -> String {
+    match v {
+        serde_yaml::Value::String(s) => s.clone(),
+        other => serde_yaml::to_string(other)
+            .unwrap_or_default()
+            .trim()
+            .to_string(),
+    }
+}
+
+/// Node label → lint rules its YAML `meta: {dbt_lineage: {ignore: [...]}}`
+/// turns off for that node. Models are keyed by name, source tables by
+/// `source.table`.
+pub fn load_lint_ignores(root: &Path) -> BTreeMap<String, Vec<String>> {
+    let mut out = BTreeMap::new();
+    for schema in schema_files(root) {
+        for m in schema.models {
+            let rules = lint_ignores([
+                m.meta.as_ref(),
+                m.config.as_ref().and_then(|c| c.meta.as_ref()),
+            ]);
+            if !rules.is_empty() {
+                out.insert(m.name, rules);
+            }
+        }
+        for src in schema.sources {
+            let inherited = lint_ignores([
+                src.meta.as_ref(),
+                src.config.as_ref().and_then(|c| c.meta.as_ref()),
+            ]);
+            for t in src.tables {
+                let mut rules = inherited.clone();
+                rules.extend(lint_ignores([
+                    t.meta.as_ref(),
+                    t.config.as_ref().and_then(|c| c.meta.as_ref()),
+                ]));
+                if !rules.is_empty() {
+                    out.insert(format!("{}.{}", src.name, t.name), rules);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Collect governance settings from every schema YAML of the project at `root`.
+/// Unreadable projects yield an empty map.
+pub fn load_governance(root: &Path) -> Governance {
     let mut gov = Governance::new();
-    for path in &files.yaml_files {
-        let Ok(content) = std::fs::read_to_string(path) else {
-            continue;
-        };
-        let Ok(schema) = crate::parser::yaml_schema::parse_schema_file(&content) else {
-            continue;
-        };
+    for schema in schema_files(root) {
         for m in schema.models {
             let config = m.config.unwrap_or_default();
-            let versions = m
+            let versions = m.versions.iter().map(|v| scalar_string(&v.v)).collect();
+            let version_deprecations = m
                 .versions
                 .iter()
-                .map(|v| match &v.v {
-                    serde_yaml::Value::String(s) => s.clone(),
-                    other => serde_yaml::to_string(other)
-                        .unwrap_or_default()
-                        .trim()
-                        .to_string(),
+                .filter_map(|v| {
+                    let d = v.deprecation_date.as_ref()?;
+                    Some((scalar_string(&v.v), scalar_string(d)))
                 })
                 .collect();
             gov.insert(
@@ -83,6 +136,8 @@ pub fn load_governance(root: &Path) -> Governance {
                         .map(|c| (c.name.to_lowercase(), c.data_type))
                         .collect(),
                     versions,
+                    deprecation_date: m.deprecation_date.as_ref().map(scalar_string),
+                    version_deprecations,
                 },
             );
         }
@@ -296,6 +351,7 @@ mod tests {
                 .map(|(c, t)| (c.to_string(), Some(t.to_string())))
                 .collect(),
             versions: versions.iter().map(|v| v.to_string()).collect(),
+            ..Default::default()
         };
         let base = gov(&[
             (
@@ -373,5 +429,55 @@ models:
         assert!(o.contract_enforced);
         assert_eq!(o.columns, vec![("id".to_string(), Some("int".to_string()))]);
         assert_eq!(o.versions, vec!["1", "2"]);
+    }
+
+    #[test]
+    fn meta_ignores_and_deprecations_from_yaml() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("dbt_project.yml"),
+            "name: p\nversion: '1.0.0'\nconfig-version: 2\nmodel-paths: [\"models\"]\n",
+        )
+        .unwrap();
+        std::fs::create_dir(dir.path().join("models")).unwrap();
+        std::fs::write(
+            dir.path().join("models/schema.yml"),
+            r#"
+models:
+  - name: final_report
+    meta: {dbt_lineage: {ignore: [dead-end-model]}}
+  - name: export
+    config:
+      meta:
+        dbt_lineage:
+          ignore: missing-description
+  - name: orders
+    deprecation_date: 2026-01-01
+    versions:
+      - v: 1
+        deprecation_date: "2025-06-01"
+      - v: 2
+sources:
+  - name: raw
+    meta: {dbt_lineage: {ignore: [unused-source]}}
+    tables:
+      - name: a
+      - name: b
+        meta: {dbt_lineage: {ignore: [missing-description]}}
+"#,
+        )
+        .unwrap();
+        let ignores = load_lint_ignores(dir.path());
+        assert_eq!(ignores["final_report"], ["dead-end-model"]);
+        assert_eq!(ignores["export"], ["missing-description"]);
+        assert_eq!(ignores["raw.a"], ["unused-source"]);
+        assert_eq!(ignores["raw.b"], ["unused-source", "missing-description"]);
+        let gov = load_governance(dir.path());
+        assert_eq!(
+            gov["orders"].deprecation_date.as_deref(),
+            Some("2026-01-01")
+        );
+        assert_eq!(gov["orders"].version_deprecations["1"], "2025-06-01");
+        assert!(!gov["orders"].version_deprecations.contains_key("2"));
     }
 }

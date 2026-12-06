@@ -7,6 +7,7 @@
 //! - [`bi`] — import BI dashboards as dbt exposures (`dbt-lineage exposures`).
 //! - [`ci`] — platform-agnostic CI report (`dbt-lineage ci`).
 //! - [`cli`] — Clap-derived command-line surface.
+//! - [`config`] — project settings from `dbt-lineage.yml`.
 //! - [`error`] — error types and the `--error-format json` mapping.
 //! - [`graph`] — the lineage DAG, plus computed reports (impact, summary,
 //!   diff, plan, lint, coverage, perf, collapse).
@@ -19,6 +20,7 @@
 pub mod bi;
 pub mod ci;
 pub mod cli;
+pub mod config;
 pub mod error;
 pub mod git;
 pub mod graph;
