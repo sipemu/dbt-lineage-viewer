@@ -177,6 +177,7 @@ fn colorize_node(text: &str, node_type: NodeType) -> String {
         NodeType::Phantom => text.white().dimmed().to_string(),
         NodeType::SemanticModel => text.bright_blue().to_string(),
         NodeType::Metric => text.bright_red().bold().to_string(),
+        NodeType::SavedQuery => text.magenta().to_string(),
     }
 }
 

@@ -84,6 +84,9 @@ struct DeclaredTests {
 fn declared_tests(root: &Path) -> BTreeMap<String, DeclaredTests> {
     let mut out: BTreeMap<String, DeclaredTests> = BTreeMap::new();
     for schema in project_schemas(root) {
+        for ut in &schema.unit_tests {
+            out.entry(ut.model.clone()).or_default().any = true;
+        }
         for m in schema.models {
             let entry = out.entry(m.name.clone()).or_default();
             let model_tests: Vec<&TestDefinition> = m.tests.iter().chain(&m.data_tests).collect();
@@ -97,6 +100,50 @@ fn declared_tests(root: &Path) -> BTreeMap<String, DeclaredTests> {
             }
         }
     }
+    out
+}
+
+/// A dbt unit test on, or with fixtures for, a model the diff changes: its
+/// fixtures or expected rows may need updating.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TouchedUnitTest {
+    pub name: String,
+    /// Model the unit test runs.
+    pub model: String,
+    /// Changed nodes among the tested model and its `given` inputs.
+    pub changed: Vec<String>,
+}
+
+/// Unit tests at `head_root` whose model or `given` inputs the diff adds,
+/// modifies or removes.
+pub fn touched_unit_tests(diff: &LineageDiff, head_root: &Path) -> Vec<TouchedUnitTest> {
+    let changed: BTreeSet<&str> = diff
+        .nodes
+        .iter()
+        .filter(|n| n.status != DiffStatus::Unchanged)
+        .map(|n| model_name(&n.label))
+        .collect();
+    if changed.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for schema in project_schemas(head_root) {
+        for ut in schema.unit_tests {
+            let mut hit: Vec<String> = std::iter::once(ut.model.clone())
+                .chain(ut.given.iter().filter_map(|g| g.node_label()))
+                .filter(|label| changed.contains(label.as_str()))
+                .collect();
+            hit.dedup();
+            if !hit.is_empty() {
+                out.push(TouchedUnitTest {
+                    name: ut.name,
+                    model: ut.model,
+                    changed: hit,
+                });
+            }
+        }
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
     out
 }
 
@@ -279,6 +326,43 @@ models:
                 ("good".to_string(), vec![]),
                 ("tested".to_string(), vec!["description", "primary-key"]),
             ]
+        );
+    }
+
+    #[test]
+    fn unit_tests_count_and_touched_ones_are_listed() {
+        let dir = project(
+            r#"
+models:
+  - name: m
+    description: d
+unit_tests:
+  - name: ut_m
+    model: m
+    given:
+      - input: ref('upstream')
+      - input: source('raw', 'orders')
+  - name: ut_other
+    model: other
+    given:
+      - input: ref('unrelated')
+"#,
+        );
+        let mut g = LineageGraph::new();
+        g.add_node(node("m", NodeType::Model, Some("d")));
+        let diff = diff_of(&[("m", DiffStatus::Modified)]);
+        let checks = changed_models(&diff, &g, dir.path());
+        assert_eq!(checks[0].missing, ["primary-key"]); // unit test counts as a test
+
+        let diff = diff_of(&[("upstream", DiffStatus::Modified)]);
+        let touched = touched_unit_tests(&diff, dir.path());
+        assert_eq!(
+            touched,
+            [TouchedUnitTest {
+                name: "ut_m".into(),
+                model: "m".into(),
+                changed: vec!["upstream".into()],
+            }]
         );
     }
 

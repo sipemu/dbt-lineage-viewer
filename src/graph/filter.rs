@@ -160,7 +160,8 @@ fn apply_type_filter(
                 | NodeType::Source
                 | NodeType::Phantom
                 | NodeType::SemanticModel
-                | NodeType::Metric => true,
+                | NodeType::Metric
+                | NodeType::SavedQuery => true,
             }
         })
         .collect()

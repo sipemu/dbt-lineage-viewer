@@ -836,6 +836,7 @@ fn node_color(node_type: NodeType) -> Color {
         NodeType::Phantom => Color::DarkGray,
         NodeType::SemanticModel => Color::LightBlue,
         NodeType::Metric => Color::LightRed,
+        NodeType::SavedQuery => Color::LightMagenta,
     }
 }
 

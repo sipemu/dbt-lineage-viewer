@@ -19,6 +19,8 @@ pub enum NodeType {
     SemanticModel,
     /// dbt Semantic Layer: a `metric` resource declared in YAML.
     Metric,
+    /// dbt Semantic Layer: a `saved_query` over metrics.
+    SavedQuery,
 }
 
 impl NodeType {
@@ -33,6 +35,7 @@ impl NodeType {
             NodeType::Phantom => "?:",
             NodeType::SemanticModel => "sem:",
             NodeType::Metric => "metric:",
+            NodeType::SavedQuery => "sq:",
         }
     }
 
@@ -47,6 +50,7 @@ impl NodeType {
             NodeType::Phantom => "phantom",
             NodeType::SemanticModel => "semantic_model",
             NodeType::Metric => "metric",
+            NodeType::SavedQuery => "saved_query",
         }
     }
 }

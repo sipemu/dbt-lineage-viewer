@@ -105,7 +105,7 @@ pub fn render_coverage_sarif_to_writer<W: Write>(
             }));
         }
         // Generic-only: model has tests but only generic ones (no custom semantic tests).
-        if m.generic_tests > 0 && m.custom_tests == 0 {
+        if m.generic_tests > 0 && m.custom_tests == 0 && m.unit_tests == 0 {
             results.push(json!({
                 "ruleId": "generic-only",
                 "level": "note",
@@ -170,6 +170,7 @@ mod tests {
                     custom_tests: 0,
                     columns_total: 4,
                     columns_tested: 1,
+                    unit_tests: 0,
                 },
                 ModelCoverage {
                     model: "customers".into(),
@@ -177,6 +178,7 @@ mod tests {
                     custom_tests: 0,
                     columns_total: 0,
                     columns_tested: 0,
+                    unit_tests: 0,
                 },
                 ModelCoverage {
                     model: "products".into(),
@@ -184,6 +186,7 @@ mod tests {
                     custom_tests: 0,
                     columns_total: 2,
                     columns_tested: 0,
+                    unit_tests: 0,
                 },
             ],
         }

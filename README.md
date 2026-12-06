@@ -43,7 +43,7 @@
 - **`impact <model>`** — downstream impact with severity scoring (Critical / High / Medium / Low)
 - **`diff --base <ref>`** — compares lineage between git refs, showing added / removed / modified nodes and edges
 - **`plan --base <ref>`** — emits a dbt selector for the minimal rebuild set; pipes into `dbt run -s "$(…)"`
-- **`coverage`** — tests-per-model + per-column map; text, JSON, or SARIF (PR annotations)
+- **`coverage`** — tests-per-model (data tests, dbt 1.8+ `data_tests:` and unit tests) + per-column map; text, JSON, or SARIF (PR annotations)
 - **`lint`** — flags unused sources, undefined refs, dead-end models, missing descriptions, circular refs, private and deprecated refs; opt-in modeling rules (sources outside staging, staging on staging, fan-out, naming, public models without contract). Configure it in `dbt-lineage.yml`, exempt single nodes via `meta`; see [`docs/LINT.md`](docs/LINT.md)
 - **`site`** — static lineage site (search, per-node pages with lineage diagram, column-level lineage, SQL) for GitHub/GitLab Pages
 - **`docs`** — generates per-model Markdown with description, upstream / downstream, columns, embedded Mermaid lineage
