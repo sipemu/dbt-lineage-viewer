@@ -5,6 +5,8 @@ Notable changes per release. Full per-release notes live on the
 
 ## [Unreleased]
 
+## [0.21.0] – 2026-12-06
+
 ### Changed (breaking)
 
 - `-s`/`--select` follows dbt's selection syntax (#75). **A comma now means
