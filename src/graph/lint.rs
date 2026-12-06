@@ -294,7 +294,7 @@ pub fn lint_with_yaml(
 }
 
 /// Model name of a model node's label: `orders.v2` → `orders`.
-fn model_name(label: &str) -> &str {
+pub(crate) fn model_name(label: &str) -> &str {
     match label.rsplit_once(".v") {
         Some((name, _)) if !name.is_empty() => name,
         _ => label,

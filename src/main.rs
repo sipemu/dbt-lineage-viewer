@@ -1029,8 +1029,11 @@ fn run_ci_report_command(args: &CiReportArgs) -> Result<()> {
         b => Some(b.to_string()),
     };
     if let Some(base) = base {
-        match ci_diff(&project_dir, &base, args.head, args.base_manifest) {
-            Ok((diff, head_graph)) => {
+        let lint = (!args.no_lint).then_some(&lint_config);
+        match ci_diff(&project_dir, &base, args.head, args.base_manifest, lint) {
+            Ok((diff, head_graph, checks)) => {
+                report.lint_delta = checks.lint_delta;
+                report.changed_models = settings.filter_changed_models(checks.changed_models);
                 report.impact_diagram = ci::impact_mermaid(&diff, &head_graph);
                 // Head files are only on disk when head is the working tree.
                 if args.head.is_none() {
@@ -1421,7 +1424,12 @@ fn ci_diff(
     base: &str,
     head: Option<&str>,
     base_manifest: Option<&PathBuf>,
-) -> Result<(graph::diff::LineageDiff, graph::types::LineageGraph)> {
+    lint: Option<&graph::lint::LintConfig>,
+) -> Result<(
+    graph::diff::LineageDiff,
+    graph::types::LineageGraph,
+    graph::diff::PrChecks,
+)> {
     if !dbt_lineage::git::is_git_repo(project_dir) {
         anyhow::bail!("Not a git repository: {}", project_dir.display());
     }
@@ -1429,7 +1437,13 @@ fn ci_diff(
     if let Some(head_ref) = head {
         dbt_lineage::git::validate_ref(project_dir, head_ref)?;
     }
-    graph::diff::diff_git_with_head(project_dir, &base, head, base_manifest.map(|p| p.as_path()))
+    graph::diff::diff_git_with_head(
+        project_dir,
+        &base,
+        head,
+        base_manifest.map(|p| p.as_path()),
+        lint,
+    )
 }
 
 /// File locations relative to the repository root, for inline CI annotations.
