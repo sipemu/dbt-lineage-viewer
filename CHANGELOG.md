@@ -5,6 +5,18 @@ Notable changes per release. Full per-release notes live on the
 
 ## [Unreleased]
 
+### Changed (breaking)
+
+- `-s`/`--select` follows dbt's selection syntax (#75). **A comma now means
+  intersection, as in dbt** (it used to mean union): write `-s "a b"` for
+  either. Also new: graph operators (`+m`, `m+`, `2+m`, `m+1`, `@m`),
+  methods `fqn` (the default: a name or a `project.folder` prefix), `file`,
+  `package`, `config.materialized`, `source`, `resource_type`, `exposure`,
+  `metric`, `access`, `group`, and `*`/`?` wildcards. `path:` now matches
+  whole folders (`models/stag` no longer matches `models/staging`). `-s`
+  can be repeated, and `--exclude` takes the same syntax. The MCP
+  `search_models` tool uses the same syntax.
+
 ### Added
 
 - `dbt-lineage.yml` next to `dbt_project.yml` configures lint (`disable`,

@@ -16,61 +16,6 @@ pub struct NodeTypeFilter {
     pub include_exposures: bool,
 }
 
-/// A parsed selector expression
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Selector {
-    /// Match nodes whose tags contain the given value
-    Tag(String),
-    /// Match nodes whose file_path starts with the given path prefix
-    Path(String),
-    /// Match nodes whose label equals the given model name
-    ModelName(String),
-}
-
-/// Parse a comma-separated selector string into a list of `Selector` values.
-///
-/// Syntax:
-/// - `tag:nightly` -> `Selector::Tag("nightly")`
-/// - `path:models/staging` -> `Selector::Path("models/staging")`
-/// - `orders` -> `Selector::ModelName("orders")`
-pub fn parse_selectors(input: &str) -> Vec<Selector> {
-    input
-        .split(',')
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .map(|s| {
-            if let Some(tag) = s.strip_prefix("tag:") {
-                Selector::Tag(tag.to_string())
-            } else if let Some(path) = s.strip_prefix("path:") {
-                Selector::Path(path.to_string())
-            } else {
-                Selector::ModelName(s.to_string())
-            }
-        })
-        .collect()
-}
-
-/// Check if a single node matches any of the given selectors (union / OR logic).
-fn node_matches_any_selector(node: &NodeData, selectors: &[Selector]) -> bool {
-    selectors.iter().any(|sel| match sel {
-        Selector::Tag(tag) => node.tags.contains(tag),
-        Selector::Path(prefix) => node
-            .file_path
-            .as_ref()
-            .map(|fp| fp.to_string_lossy().starts_with(prefix.as_str()))
-            .unwrap_or(false),
-        Selector::ModelName(name) => node.label == *name,
-    })
-}
-
-/// Return the set of node indices that match any of the given selectors.
-pub fn apply_selectors(graph: &LineageGraph, selectors: &[Selector]) -> HashSet<NodeIndex> {
-    graph
-        .node_indices()
-        .filter(|&idx| node_matches_any_selector(&graph[idx], selectors))
-        .collect()
-}
-
 /// Filter the graph based on focus model, distance, selectors, and node types
 pub fn filter_graph(
     graph: &LineageGraph,
@@ -78,7 +23,7 @@ pub fn filter_graph(
     upstream: Option<usize>,
     downstream: Option<usize>,
     type_filter: &NodeTypeFilter,
-    selectors: &[Selector],
+    selected: Option<&HashSet<NodeIndex>>,
 ) -> Result<LineageGraph> {
     // Check for cycles
     if petgraph::algo::is_cyclic_directed(graph) {
@@ -121,19 +66,10 @@ pub fn filter_graph(
         keep_nodes.extend(graph.node_indices());
     }
 
-    // Apply selector filter: intersect with BFS results (or use as base set)
-    if !selectors.is_empty() {
-        let selector_matches = apply_selectors(graph, selectors);
-        if focus_model.is_some() {
-            // Intersect: keep only nodes that match both BFS and selectors
-            keep_nodes = keep_nodes
-                .intersection(&selector_matches)
-                .copied()
-                .collect();
-        } else {
-            // No focus model: use selectors as the base set
-            keep_nodes = selector_matches;
-        }
+    // Selected nodes (see `graph::selector`): intersect with the focus
+    // lineage, or replace the full graph.
+    if let Some(selected) = selected {
+        keep_nodes = keep_nodes.intersection(selected).copied().collect();
     }
 
     let keep_nodes = apply_type_filter(graph, keep_nodes, type_filter);
@@ -313,7 +249,7 @@ mod tests {
             include_snapshots: false,
             include_exposures: true,
         };
-        let filtered = filter_graph(&g, None, None, None, &filter, &[]).unwrap();
+        let filtered = filter_graph(&g, None, None, None, &filter, None).unwrap();
         assert_eq!(filtered.node_count(), 4);
     }
 
@@ -327,7 +263,7 @@ mod tests {
             include_exposures: true,
         };
         // Focus on "orders" with 1 upstream, 0 downstream
-        let filtered = filter_graph(&g, Some("orders"), Some(1), Some(0), &filter, &[]).unwrap();
+        let filtered = filter_graph(&g, Some("orders"), Some(1), Some(0), &filter, None).unwrap();
         // Should have: orders + stg_orders (1 upstream)
         assert_eq!(filtered.node_count(), 2);
     }
@@ -341,7 +277,7 @@ mod tests {
             include_snapshots: false,
             include_exposures: false,
         };
-        let filtered = filter_graph(&g, None, None, None, &filter, &[]).unwrap();
+        let filtered = filter_graph(&g, None, None, None, &filter, None).unwrap();
         // Exposure should be excluded
         assert_eq!(filtered.node_count(), 3);
     }
@@ -355,66 +291,8 @@ mod tests {
             include_snapshots: false,
             include_exposures: true,
         };
-        let result = filter_graph(&g, Some("nonexistent"), None, None, &filter, &[]);
+        let result = filter_graph(&g, Some("nonexistent"), None, None, &filter, None);
         assert!(result.is_err());
-    }
-
-    // -- Selector parsing tests -----------------------------------------------
-
-    #[test]
-    fn test_parse_selectors_tag() {
-        let selectors = parse_selectors("tag:nightly");
-        assert_eq!(selectors, vec![Selector::Tag("nightly".into())]);
-    }
-
-    #[test]
-    fn test_parse_selectors_path() {
-        let selectors = parse_selectors("path:models/staging");
-        assert_eq!(selectors, vec![Selector::Path("models/staging".into())]);
-    }
-
-    #[test]
-    fn test_parse_selectors_model_name() {
-        let selectors = parse_selectors("orders");
-        assert_eq!(selectors, vec![Selector::ModelName("orders".into())]);
-    }
-
-    #[test]
-    fn test_parse_selectors_multiple() {
-        let selectors = parse_selectors("tag:nightly,path:models/staging,orders");
-        assert_eq!(
-            selectors,
-            vec![
-                Selector::Tag("nightly".into()),
-                Selector::Path("models/staging".into()),
-                Selector::ModelName("orders".into()),
-            ]
-        );
-    }
-
-    #[test]
-    fn test_parse_selectors_whitespace_handling() {
-        let selectors = parse_selectors(" tag:nightly , path:models/staging , orders ");
-        assert_eq!(
-            selectors,
-            vec![
-                Selector::Tag("nightly".into()),
-                Selector::Path("models/staging".into()),
-                Selector::ModelName("orders".into()),
-            ]
-        );
-    }
-
-    #[test]
-    fn test_parse_selectors_empty_string() {
-        let selectors = parse_selectors("");
-        assert!(selectors.is_empty());
-    }
-
-    #[test]
-    fn test_parse_selectors_trailing_comma() {
-        let selectors = parse_selectors("orders,");
-        assert_eq!(selectors, vec![Selector::ModelName("orders".into())]);
     }
 
     // -- Selector-based graph filtering tests ---------------------------------
@@ -487,185 +365,49 @@ mod tests {
         }
     }
 
-    #[test]
-    fn test_selector_by_tag() {
-        let g = make_tagged_graph();
-        let selectors = parse_selectors("tag:nightly");
-        let filtered =
-            filter_graph(&g, None, None, None, &default_type_filter(), &selectors).unwrap();
-        assert_eq!(filtered.node_count(), 1);
-        let labels: Vec<String> = filtered
-            .node_indices()
-            .map(|i| filtered[i].label.clone())
-            .collect();
-        assert!(labels.contains(&"stg_orders".to_string()));
+    fn select(g: &LineageGraph, expr: &str) -> HashSet<NodeIndex> {
+        crate::graph::selector::Selection::parse(expr)
+            .unwrap()
+            .select(g, &Default::default())
+    }
+
+    fn labels(g: &LineageGraph) -> Vec<String> {
+        let mut v: Vec<String> = g.node_indices().map(|i| g[i].label.clone()).collect();
+        v.sort();
+        v
     }
 
     #[test]
-    fn test_selector_by_path() {
+    fn test_selection_replaces_full_graph() {
         let g = make_tagged_graph();
-        let selectors = parse_selectors("path:models/staging");
+        let sel = select(&g, "tag:nightly path:models/marts");
         let filtered =
-            filter_graph(&g, None, None, None, &default_type_filter(), &selectors).unwrap();
-        // Should match: raw.orders (schema.yml in models/staging) and stg_orders
-        assert_eq!(filtered.node_count(), 2);
-        let labels: Vec<String> = filtered
-            .node_indices()
-            .map(|i| filtered[i].label.clone())
-            .collect();
-        assert!(labels.contains(&"raw.orders".to_string()));
-        assert!(labels.contains(&"stg_orders".to_string()));
-    }
-
-    #[test]
-    fn test_selector_by_model_name() {
-        let g = make_tagged_graph();
-        let selectors = parse_selectors("orders");
-        let filtered =
-            filter_graph(&g, None, None, None, &default_type_filter(), &selectors).unwrap();
-        assert_eq!(filtered.node_count(), 1);
-        let labels: Vec<String> = filtered
-            .node_indices()
-            .map(|i| filtered[i].label.clone())
-            .collect();
-        assert!(labels.contains(&"orders".to_string()));
-    }
-
-    #[test]
-    fn test_selector_union_multiple() {
-        let g = make_tagged_graph();
-        // tag:nightly matches stg_orders, model name "orders" matches orders
-        let selectors = parse_selectors("tag:nightly,orders");
-        let filtered =
-            filter_graph(&g, None, None, None, &default_type_filter(), &selectors).unwrap();
-        assert_eq!(filtered.node_count(), 2);
-        let labels: Vec<String> = filtered
-            .node_indices()
-            .map(|i| filtered[i].label.clone())
-            .collect();
-        assert!(labels.contains(&"stg_orders".to_string()));
-        assert!(labels.contains(&"orders".to_string()));
-    }
-
-    #[test]
-    fn test_selector_no_matches() {
-        let g = make_tagged_graph();
-        let selectors = parse_selectors("tag:nonexistent");
-        let filtered =
-            filter_graph(&g, None, None, None, &default_type_filter(), &selectors).unwrap();
-        assert_eq!(filtered.node_count(), 0);
+            filter_graph(&g, None, None, None, &default_type_filter(), Some(&sel)).unwrap();
+        assert_eq!(labels(&filtered), ["orders", "stg_orders"]);
     }
 
     #[test]
     fn test_selector_with_focus_intersects() {
         let g = make_tagged_graph();
-        // Focus on "orders" with full upstream, then select only tag:nightly
-        // BFS from "orders" upstream: raw.orders, stg_orders, orders
-        // BFS downstream: dashboard
-        // Selector tag:nightly matches only stg_orders
-        // Intersection: stg_orders
-        let selectors = parse_selectors("tag:nightly");
+        // Focus lineage of "orders" is everything; tag:nightly keeps stg_orders.
+        let sel = select(&g, "tag:nightly");
         let filtered = filter_graph(
             &g,
             Some("orders"),
             None,
             None,
             &default_type_filter(),
-            &selectors,
+            Some(&sel),
         )
         .unwrap();
-        assert_eq!(filtered.node_count(), 1);
-        let labels: Vec<String> = filtered
-            .node_indices()
-            .map(|i| filtered[i].label.clone())
-            .collect();
-        assert!(labels.contains(&"stg_orders".to_string()));
+        assert_eq!(labels(&filtered), ["stg_orders"]);
     }
 
     #[test]
-    fn test_selector_empty_does_not_filter() {
+    fn test_no_selection_does_not_filter() {
         let g = make_tagged_graph();
-        let no_selectors: Vec<Selector> = vec![];
-        let filtered =
-            filter_graph(&g, None, None, None, &default_type_filter(), &no_selectors).unwrap();
+        let filtered = filter_graph(&g, None, None, None, &default_type_filter(), None).unwrap();
         assert_eq!(filtered.node_count(), 4);
-    }
-
-    #[test]
-    fn test_apply_selectors_directly() {
-        let g = make_tagged_graph();
-        let selectors = parse_selectors("tag:daily,stg_orders");
-        let matched = apply_selectors(&g, &selectors);
-        // tag:daily matches orders, stg_orders matches stg_orders
-        assert_eq!(matched.len(), 2);
-    }
-
-    #[test]
-    fn test_node_matches_any_selector_tag() {
-        let node = make_node(
-            "model.x",
-            "x",
-            NodeType::Model,
-            Some(PathBuf::from("models/x.sql")),
-            vec!["nightly".into(), "daily".into()],
-        );
-        assert!(node_matches_any_selector(
-            &node,
-            &[Selector::Tag("nightly".into())]
-        ));
-        assert!(node_matches_any_selector(
-            &node,
-            &[Selector::Tag("daily".into())]
-        ));
-        assert!(!node_matches_any_selector(
-            &node,
-            &[Selector::Tag("weekly".into())]
-        ));
-    }
-
-    #[test]
-    fn test_node_matches_any_selector_path() {
-        let node = make_node(
-            "model.x",
-            "x",
-            NodeType::Model,
-            Some(PathBuf::from("models/staging/x.sql")),
-            vec![],
-        );
-        assert!(node_matches_any_selector(
-            &node,
-            &[Selector::Path("models/staging".into())]
-        ));
-        assert!(node_matches_any_selector(
-            &node,
-            &[Selector::Path("models".into())]
-        ));
-        assert!(!node_matches_any_selector(
-            &node,
-            &[Selector::Path("tests".into())]
-        ));
-    }
-
-    #[test]
-    fn test_node_matches_any_selector_path_none() {
-        let node = make_node("exposure.x", "x", NodeType::Exposure, None, vec![]);
-        assert!(!node_matches_any_selector(
-            &node,
-            &[Selector::Path("models".into())]
-        ));
-    }
-
-    #[test]
-    fn test_node_matches_any_selector_model_name() {
-        let node = make_node("model.orders", "orders", NodeType::Model, None, vec![]);
-        assert!(node_matches_any_selector(
-            &node,
-            &[Selector::ModelName("orders".into())]
-        ));
-        assert!(!node_matches_any_selector(
-            &node,
-            &[Selector::ModelName("customers".into())]
-        ));
     }
 
     #[test]
@@ -728,7 +470,7 @@ mod tests {
             include_snapshots: false,
             include_exposures: false,
         };
-        let filtered = filter_graph(&g, None, None, None, &filter, &[]).unwrap();
+        let filtered = filter_graph(&g, None, None, None, &filter, None).unwrap();
         assert_eq!(filtered.node_count(), 1); // Only the model remains
         let labels: Vec<String> = filtered
             .node_indices()
@@ -743,7 +485,7 @@ mod tests {
             include_snapshots: false,
             include_exposures: false,
         };
-        let filtered2 = filter_graph(&g, None, None, None, &filter2, &[]).unwrap();
+        let filtered2 = filter_graph(&g, None, None, None, &filter2, None).unwrap();
         assert_eq!(filtered2.node_count(), 2); // model + test
     }
 
@@ -768,7 +510,7 @@ mod tests {
             },
         );
 
-        let result = filter_graph(&g, None, None, None, &default_type_filter(), &[]);
+        let result = filter_graph(&g, None, None, None, &default_type_filter(), None);
         assert!(result.is_err());
     }
 }

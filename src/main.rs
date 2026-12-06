@@ -313,12 +313,27 @@ fn run(cli: Cli) -> Result<()> {
 
     let dag = build_dag(&project_dir, cli.manifest.as_ref(), cli.no_cache)?;
 
-    // Parse selectors
-    let selectors = cli
-        .select
-        .as_deref()
-        .map(graph::filter::parse_selectors)
-        .unwrap_or_default();
+    // dbt node selection
+    let selected = if cli.select.is_empty() && cli.exclude.is_empty() {
+        None
+    } else {
+        use graph::selector::{select_nodes, SelectContext, Selection};
+        let parse = |exprs: &[String]| {
+            Selection::parse(&exprs.join(" "))
+                .map_err(|e| anyhow::anyhow!("--select/--exclude: {e}"))
+        };
+        let (select, exclude) = (parse(&cli.select)?, parse(&cli.exclude)?);
+        let project_name = parser::project::DbtProject::load(&project_dir)
+            .ok()
+            .map(|p| p.name);
+        let governance = graph::governance::load_governance(&project_dir);
+        let ctx = SelectContext {
+            project_name: project_name.as_deref(),
+            project_dir: Some(&project_dir),
+            governance: Some(&governance),
+        };
+        Some(select_nodes(&dag, Some(&select), Some(&exclude), &ctx))
+    };
 
     // Filter graph
     let filtered = graph::filter::filter_graph(
@@ -332,7 +347,7 @@ fn run(cli: Cli) -> Result<()> {
             include_snapshots: cli.include_snapshots,
             include_exposures: cli.include_exposures,
         },
-        &selectors,
+        selected.as_ref(),
     )?;
 
     // Render

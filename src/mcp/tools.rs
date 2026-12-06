@@ -27,7 +27,7 @@ pub fn registry() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "search_models",
-            description: "Find nodes by selector (tag:X, path:Y, model name) and/or node_type.",
+            description: "Find nodes by dbt selector (`tag:X`, `path:Y`, `+model`, `source:raw`, `stg_*`; comma = intersection, space = union) and/or node_type.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -173,11 +173,9 @@ fn tool_search_models(graph: &LineageGraph, args: &Value) -> Result<Value> {
     let node_type_str = args.get("node_type").and_then(|v| v.as_str());
     let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(100) as usize;
 
-    let selectors = if selector_str.is_empty() {
-        vec![]
-    } else {
-        filter::parse_selectors(selector_str)
-    };
+    let selected = crate::graph::selector::Selection::parse(selector_str)
+        .map_err(|e| anyhow!("selector: {e}"))?;
+    let selected = (!selected.is_empty()).then(|| selected.select(graph, &Default::default()));
     let nt_filter = node_type_str.map(parse_node_type).transpose()?;
 
     let mut hits: Vec<SearchHit> = Vec::new();
@@ -188,7 +186,7 @@ fn tool_search_models(graph: &LineageGraph, args: &Value) -> Result<Value> {
                 continue;
             }
         }
-        if !selectors.is_empty() && !selectors_match(node, &selectors) {
+        if selected.as_ref().is_some_and(|s| !s.contains(&idx)) {
             continue;
         }
         hits.push(SearchHit {
@@ -207,17 +205,6 @@ fn tool_search_models(graph: &LineageGraph, args: &Value) -> Result<Value> {
         }
     }
     Ok(json!({"count": hits.len(), "matches": hits}))
-}
-
-fn selectors_match(node: &NodeData, selectors: &[filter::Selector]) -> bool {
-    selectors.iter().any(|sel| match sel {
-        filter::Selector::Tag(t) => node.tags.iter().any(|nt| nt == t),
-        filter::Selector::Path(p) => node
-            .file_path
-            .as_ref()
-            .is_some_and(|fp| fp.to_string_lossy().contains(p)),
-        filter::Selector::ModelName(m) => &node.label == m,
-    })
 }
 
 fn parse_node_type(s: &str) -> Result<NodeType> {
@@ -270,7 +257,7 @@ fn tool_lineage(graph: &LineageGraph, args: &Value) -> Result<Value> {
             include_snapshots: true,
             include_exposures: true,
         },
-        &[],
+        None,
     )?;
     let nodes: Vec<LineageNode> = filtered
         .node_indices()
@@ -554,7 +541,7 @@ fn tool_lineage_bundle(ctx: &McpContext, args: &Value) -> Result<Value> {
             include_snapshots: true,
             include_exposures: true,
         },
-        &[],
+        None,
     )?;
 
     let mut bundled_nodes: Vec<Value> = Vec::new();
