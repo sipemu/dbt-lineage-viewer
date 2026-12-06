@@ -42,6 +42,13 @@ Notable changes per release. Full per-release notes live on the
   contract. `--fail-on changed-models`; choose checks with
   `ci.changed_model_checks` (#74).
 
+- dbt unit tests (`unit_tests:`): `coverage` counts them per model, they
+  satisfy the changed-models `tests` check, and the **Changed models**
+  section lists unit tests on a changed model or reading one through
+  `given`, since their fixtures may need updating (#79).
+- Saved queries (`saved_queries` in `manifest.json`) are lineage nodes
+  downstream of their metrics, selectable with `saved_query:` (#79).
+
 ### Fixed
 
 - `coverage` counts dbt 1.8+ `data_tests:` and model-level tests.

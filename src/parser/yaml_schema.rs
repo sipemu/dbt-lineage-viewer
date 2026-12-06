@@ -11,6 +11,47 @@ pub struct SchemaFile {
 
     #[serde(default)]
     pub exposures: Vec<ExposureDefinition>,
+
+    /// dbt 1.8+ unit tests.
+    #[serde(default)]
+    pub unit_tests: Vec<UnitTestDefinition>,
+}
+
+/// A dbt unit test: fixture rows for the tested model's inputs (`given`) and
+/// the rows it must produce.
+#[derive(Debug, Deserialize, Clone)]
+pub struct UnitTestDefinition {
+    pub name: String,
+    pub model: String,
+    #[serde(default)]
+    pub given: Vec<UnitTestInput>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct UnitTestInput {
+    /// `ref('m')`, `ref('pkg', 'm')` or `source('s', 't')`.
+    pub input: String,
+}
+
+impl UnitTestInput {
+    /// Label of the node the input stands for: the model name, or
+    /// `source.table` for a source.
+    pub fn node_label(&self) -> Option<String> {
+        let s = self.input.trim();
+        let (kind, rest) = s.split_once('(')?;
+        let args: Vec<String> = rest
+            .trim_end()
+            .strip_suffix(')')?
+            .split(',')
+            .map(|a| a.trim().trim_matches(['\'', '"']).to_string())
+            .filter(|a| !a.is_empty() && !a.contains('='))
+            .collect();
+        match (kind.trim(), args.as_slice()) {
+            ("ref", [.., name]) => Some(name.clone()),
+            ("source", [source, table]) => Some(format!("{source}.{table}")),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -340,6 +381,19 @@ pub(crate) fn lenient_yaml(content: &str) -> Option<serde_yaml::Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unit_test_inputs_name_their_nodes() {
+        let input = |s: &str| UnitTestInput { input: s.into() }.node_label();
+        assert_eq!(input("ref('orders')").as_deref(), Some("orders"));
+        assert_eq!(input(r#"ref("pkg", "orders")"#).as_deref(), Some("orders"));
+        assert_eq!(input("ref('orders', v=2)").as_deref(), Some("orders"));
+        assert_eq!(
+            input("source('raw', 'orders')").as_deref(),
+            Some("raw.orders")
+        );
+        assert_eq!(input("this"), None);
+    }
 
     #[test]
     fn test_tags_as_string_and_duplicate_keys() {

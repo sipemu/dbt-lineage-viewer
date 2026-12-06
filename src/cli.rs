@@ -49,7 +49,7 @@ pub struct Cli {
     /// dbt node selection, e.g. `-s "tag:nightly,path:models/marts +orders"`:
     /// space = union, comma = intersection, `+`/`n+`/`@` graph operators,
     /// methods fqn, tag, path, file, package, config.materialized, source,
-    /// resource_type, exposure, metric, access, group. Repeatable.
+    /// resource_type, exposure, metric, saved_query, access, group. Repeatable.
     #[arg(short = 's', long)]
     pub select: Vec<String>,
 

@@ -79,6 +79,7 @@ fn node_colors(node_type: NodeType) -> (&'static str, &'static str) {
         NodeType::Phantom => ("#BDC3C7", "black"),
         NodeType::SemanticModel => ("#16A085", "white"),
         NodeType::Metric => ("#C0392B", "white"),
+        NodeType::SavedQuery => ("#8E44AD", "white"),
     }
 }
 

@@ -20,11 +20,13 @@ pub struct ModelCoverage {
     pub columns_total: usize,
     /// Columns that have at least one test attached.
     pub columns_tested: usize,
+    /// dbt unit tests (`unit_tests:`) of this model.
+    pub unit_tests: usize,
 }
 
 impl ModelCoverage {
     pub fn has_any_test(&self) -> bool {
-        self.generic_tests > 0 || self.custom_tests > 0
+        self.generic_tests > 0 || self.custom_tests > 0 || self.unit_tests > 0
     }
     pub fn column_coverage_pct(&self) -> f64 {
         if self.columns_total == 0 {
@@ -67,6 +69,7 @@ pub fn compute_coverage(_project_dir: &Path, files: &DiscoveredFiles) -> Result<
                     custom_tests: 0,
                     columns_total: 0,
                     columns_tested: 0,
+                    unit_tests: 0,
                 });
             for t in model.tests.iter().chain(&model.data_tests) {
                 if is_generic_test(t) {
@@ -90,6 +93,28 @@ pub fn compute_coverage(_project_dir: &Path, files: &DiscoveredFiles) -> Result<
                     entry.columns_tested += 1;
                 }
             }
+        }
+    }
+
+    for yaml_path in &files.yaml_files {
+        let Some(schema) = std::fs::read_to_string(yaml_path)
+            .ok()
+            .and_then(|c| parse_schema_file(&c).ok())
+        else {
+            continue;
+        };
+        for ut in schema.unit_tests {
+            by_model
+                .entry(ut.model.clone())
+                .or_insert_with(|| ModelCoverage {
+                    model: ut.model.clone(),
+                    generic_tests: 0,
+                    custom_tests: 0,
+                    columns_total: 0,
+                    columns_tested: 0,
+                    unit_tests: 0,
+                })
+                .unit_tests += 1;
         }
     }
 
@@ -134,6 +159,40 @@ mod tests {
             yaml_files: paths,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn counts_data_tests_model_tests_and_unit_tests() {
+        let tmp = tempfile::tempdir().unwrap();
+        let yml = tmp.path().join("schema.yml");
+        fs::write(
+            &yml,
+            r#"
+models:
+  - name: a
+    data_tests:
+      - dbt_utils.expression_is_true: {expression: "x > 0"}
+    columns:
+      - name: id
+        data_tests: [unique, not_null]
+unit_tests:
+  - name: ut_b
+    model: b
+    given:
+      - input: ref('a')
+"#,
+        )
+        .unwrap();
+        let report = compute_coverage(tmp.path(), &discovered(vec![yml])).unwrap();
+        let a = report.models.iter().find(|m| m.model == "a").unwrap();
+        assert_eq!(
+            (a.generic_tests, a.custom_tests, a.columns_tested),
+            (2, 1, 1)
+        );
+        let b = report.models.iter().find(|m| m.model == "b").unwrap();
+        assert_eq!(b.unit_tests, 1);
+        assert!(b.has_any_test());
+        assert_eq!(report.models_with_any_test, 2);
     }
 
     #[test]

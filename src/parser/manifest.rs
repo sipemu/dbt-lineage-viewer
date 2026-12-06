@@ -25,6 +25,9 @@ pub struct Manifest {
     /// dbt Semantic Layer metrics (1.6+).
     #[serde(default)]
     pub metrics: HashMap<String, ManifestMetric>,
+    /// dbt Semantic Layer saved queries (1.7+); same shape as metrics.
+    #[serde(default)]
+    pub saved_queries: HashMap<String, ManifestMetric>,
 }
 
 /// A semantic_model node from `manifest.semantic_models.*`.
@@ -396,7 +399,18 @@ pub fn build_graph_from_parsed_manifest(manifest: &Manifest) -> Result<LineageGr
 
     // 4. Add semantic_model + metric nodes (dbt 1.6+ Semantic Layer).
     add_semantic_nodes(&mut graph, &mut node_map, &manifest.semantic_models);
-    add_metric_nodes(&mut graph, &mut node_map, &manifest.metrics);
+    add_metric_nodes(
+        &mut graph,
+        &mut node_map,
+        &manifest.metrics,
+        NodeType::Metric,
+    );
+    add_metric_nodes(
+        &mut graph,
+        &mut node_map,
+        &manifest.saved_queries,
+        NodeType::SavedQuery,
+    );
 
     // 5. Add edges from depends_on for regular nodes
     add_node_edges(&mut graph, &node_map, &manifest.nodes);
@@ -407,6 +421,7 @@ pub fn build_graph_from_parsed_manifest(manifest: &Manifest) -> Result<LineageGr
     // 7. Add edges from depends_on for semantic_models and metrics.
     add_semantic_edges(&mut graph, &node_map, &manifest.semantic_models);
     add_metric_edges(&mut graph, &node_map, &manifest.metrics);
+    add_metric_edges(&mut graph, &node_map, &manifest.saved_queries);
 
     Ok(graph)
 }
@@ -441,13 +456,14 @@ fn add_metric_nodes(
     graph: &mut LineageGraph,
     node_map: &mut HashMap<String, NodeIndex>,
     metrics: &HashMap<String, ManifestMetric>,
+    node_type: NodeType,
 ) {
     for (orig_id, m) in metrics {
-        let simple_id = format!("metric.{}", m.name);
+        let simple_id = format!("{}.{}", node_type.label(), m.name);
         let idx = graph.add_node(NodeData {
             unique_id: simple_id.clone(),
             label: m.name.clone(),
-            node_type: NodeType::Metric,
+            node_type,
             file_path: m
                 .original_file_path
                 .as_ref()
@@ -681,6 +697,34 @@ mod tests {
             .map(|i| graph[i].unique_id.clone())
             .collect();
         assert_eq!(ids, ["model.a"]);
+    }
+
+    #[test]
+    fn semantic_layer_down_to_saved_queries() {
+        let manifest: Manifest = serde_json::from_value(serde_json::json!({
+            "nodes": {
+                "model.p.orders": {"unique_id": "model.p.orders", "name": "orders", "resource_type": "model"}
+            },
+            "semantic_models": {
+                "semantic_model.p.orders_sm": {"unique_id": "semantic_model.p.orders_sm", "name": "orders_sm",
+                    "depends_on": {"nodes": ["model.p.orders"]}}
+            },
+            "metrics": {
+                "metric.p.revenue": {"unique_id": "metric.p.revenue", "name": "revenue",
+                    "depends_on": {"nodes": ["semantic_model.p.orders_sm"]}}
+            },
+            "saved_queries": {
+                "saved_query.p.weekly": {"unique_id": "saved_query.p.weekly", "name": "weekly",
+                    "depends_on": {"nodes": ["metric.p.revenue"]}}
+            }
+        }))
+        .unwrap();
+        let g = build_graph_from_parsed_manifest(&manifest).unwrap();
+        let find = |id: &str| g.node_indices().find(|&i| g[i].unique_id == id).unwrap();
+        let sq = find("saved_query.weekly");
+        assert_eq!(g[sq].node_type, NodeType::SavedQuery);
+        assert!(g.contains_edge(find("metric.revenue"), sq));
+        assert!(g.contains_edge(find("model.orders"), find("semantic_model.orders_sm")));
     }
 
     #[test]
@@ -921,6 +965,7 @@ mod tests {
             exposures: HashMap::new(),
             semantic_models: HashMap::new(),
             metrics: HashMap::new(),
+            saved_queries: HashMap::new(),
         };
 
         let graph = build_graph_from_parsed_manifest(&manifest).unwrap();
@@ -983,6 +1028,7 @@ mod tests {
             )]),
             semantic_models: HashMap::new(),
             metrics: HashMap::new(),
+            saved_queries: HashMap::new(),
         };
 
         let graph = build_graph_from_parsed_manifest(&manifest).unwrap();
@@ -1048,6 +1094,7 @@ mod tests {
             exposures: HashMap::new(),
             semantic_models: HashMap::new(),
             metrics: HashMap::new(),
+            saved_queries: HashMap::new(),
         };
 
         let graph = build_graph_from_parsed_manifest(&manifest).unwrap();
@@ -1113,6 +1160,7 @@ mod tests {
             exposures: HashMap::new(),
             semantic_models: HashMap::new(),
             metrics: HashMap::new(),
+            saved_queries: HashMap::new(),
         };
 
         let graph = build_graph_from_parsed_manifest(&manifest).unwrap();
@@ -1134,6 +1182,7 @@ mod tests {
             exposures: HashMap::new(),
             semantic_models: HashMap::new(),
             metrics: HashMap::new(),
+            saved_queries: HashMap::new(),
         };
 
         let graph = build_graph_from_parsed_manifest(&manifest).unwrap();
@@ -1169,6 +1218,7 @@ mod tests {
             exposures: HashMap::new(),
             semantic_models: HashMap::new(),
             metrics: HashMap::new(),
+            saved_queries: HashMap::new(),
         };
 
         let graph = build_graph_from_parsed_manifest(&manifest).unwrap();
@@ -1204,6 +1254,7 @@ mod tests {
             exposures: HashMap::new(),
             semantic_models: HashMap::new(),
             metrics: HashMap::new(),
+            saved_queries: HashMap::new(),
         };
 
         let graph = build_graph_from_parsed_manifest(&manifest).unwrap();
@@ -1292,6 +1343,7 @@ mod tests {
             exposures: HashMap::new(),
             semantic_models: HashMap::new(),
             metrics: HashMap::new(),
+            saved_queries: HashMap::new(),
         };
 
         let graph = build_graph_from_parsed_manifest(&manifest).unwrap();
@@ -1405,6 +1457,7 @@ mod tests {
             exposures: HashMap::new(),
             semantic_models: HashMap::new(),
             metrics: HashMap::new(),
+            saved_queries: HashMap::new(),
         };
 
         let graph = build_graph_from_parsed_manifest(&manifest).unwrap();

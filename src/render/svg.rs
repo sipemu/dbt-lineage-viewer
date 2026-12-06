@@ -22,6 +22,7 @@ fn node_fill(node_type: NodeType) -> &'static str {
         NodeType::Phantom => "#BDC3C7",
         NodeType::SemanticModel => "#16A085",
         NodeType::Metric => "#C0392B",
+        NodeType::SavedQuery => "#8E44AD",
     }
 }
 

@@ -136,6 +136,7 @@ fn write_node<W: Write>(node: &NodeData, options: &MermaidOptions<'_>, w: &mut W
         // Semantic Layer: hex shape for semantic_models, asymmetric for metrics.
         NodeType::SemanticModel => format!("{}{{{{\"sem: {}\"}}}}\n", id, label),
         NodeType::Metric => format!("{}>\"metric: {}\"]\n", id, label),
+        NodeType::SavedQuery => format!("{}>\"saved query: {}\"]\n", id, label),
     };
     write!(w, "{}{}", indent, shape).unwrap();
 }

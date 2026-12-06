@@ -43,7 +43,7 @@
 - **`impact <model>`** — downstream impact with severity scoring (Critical / High / Medium / Low)
 - **`diff --base <ref>`** — compares lineage between git refs, showing added / removed / modified nodes and edges
 - **`plan --base <ref>`** — emits a dbt selector for the minimal rebuild set; pipes into `dbt run -s "$(…)"`
-- **`coverage`** — tests-per-model + per-column map; text, JSON, or SARIF (PR annotations)
+- **`coverage`** — tests-per-model (data tests, dbt 1.8+ `data_tests:` and unit tests) + per-column map; text, JSON, or SARIF (PR annotations)
 - **`lint`** — flags unused sources, undefined refs, dead-end models, missing descriptions, circular refs, private and deprecated refs; opt-in modeling rules (sources outside staging, staging on staging, fan-out, naming, public models without contract). Configure it in `dbt-lineage.yml`, exempt single nodes via `meta`; see [`docs/LINT.md`](docs/LINT.md)
 - **`site`** — static lineage site (search, per-node pages with lineage diagram, column-level lineage, SQL) for GitHub/GitLab Pages
 - **`docs`** — generates per-model Markdown with description, upstream / downstream, columns, embedded Mermaid lineage
@@ -85,7 +85,7 @@
 
 ### Filtering and node types
 
-- **dbt selector syntax** — `-s "tag:finance,path:models/marts +orders"` and `--exclude`: space = union, comma = intersection, graph operators (`+m`, `m+`, `2+m`, `@m`), methods `fqn`, `tag`, `path`, `file`, `package`, `config.materialized`, `source`, `resource_type`, `exposure`, `metric`, `access`, `group`, and `*` wildcards
+- **dbt selector syntax** — `-s "tag:finance,path:models/marts +orders"` and `--exclude`: space = union, comma = intersection, graph operators (`+m`, `m+`, `2+m`, `@m`), methods `fqn`, `tag`, `path`, `file`, `package`, `config.materialized`, `source`, `resource_type`, `exposure`, `metric`, `saved_query`, `access`, `group`, and `*` wildcards
 - **Node-type filters** — `--include-tests`, `--include-seeds`, `--include-snapshots`, `--include-exposures`
 - **Node-type support** — models, sources, seeds, snapshots, tests, exposures
 
@@ -578,7 +578,7 @@ Options:
       --include-seeds                Include seed nodes
       --include-snapshots            Include snapshot nodes
       --include-exposures            Include exposure nodes
-  -s, --select <SELECT>              dbt node selection, e.g. `-s "tag:nightly,path:models/marts +orders"`: space = union, comma = intersection, `+`/`n+`/`@` graph operators, methods fqn, tag, path, file, package, config.materialized, source, resource_type, exposure, metric, access, group. Repeatable
+  -s, --select <SELECT>              dbt node selection, e.g. `-s "tag:nightly,path:models/marts +orders"`: space = union, comma = intersection, `+`/`n+`/`@` graph operators, methods fqn, tag, path, file, package, config.materialized, source, resource_type, exposure, metric, saved_query, access, group. Repeatable
       --exclude <EXCLUDE>            Nodes to leave out, same syntax as `--select`. Repeatable
       --manifest <MANIFEST>          Use manifest.json instead of parsing SQL (path to manifest file or directory containing target/manifest.json)
       --show-columns                 Mermaid only: inline column names inside each node's label

@@ -1049,6 +1049,7 @@ fn run_ci_report_command(args: &CiReportArgs) -> Result<()> {
             Ok((diff, head_graph, checks)) => {
                 report.lint_delta = checks.lint_delta;
                 report.changed_models = settings.filter_changed_models(checks.changed_models);
+                report.unit_tests = checks.unit_tests;
                 report.impact_diagram = ci::impact_mermaid(&diff, &head_graph);
                 // Head files are only on disk when head is the working tree.
                 if args.head.is_none() {

@@ -153,6 +153,8 @@ pub struct CiReport {
     pub lint_delta: Option<crate::graph::pr_checks::LintDelta>,
     /// Added or modified models and the checks they fail.
     pub changed_models: Vec<crate::graph::pr_checks::ChangedModel>,
+    /// Unit tests on or reading changed models.
+    pub unit_tests: Vec<crate::graph::pr_checks::TouchedUnitTest>,
 }
 
 impl CiReport {
@@ -274,7 +276,7 @@ pub fn render_markdown(report: &CiReport) -> String {
         }
     }
     if shown(ReportSection::ChangedModels) {
-        render_changed_models_section(&mut md, &report.changed_models);
+        render_changed_models_section(&mut md, &report.changed_models, &report.unit_tests);
     }
     if shown(ReportSection::Gaps) {
         render_gaps_section(&mut md, &report.lineage_gaps);
@@ -504,12 +506,40 @@ fn render_manifest_section(md: &mut String, check: &ManifestCheckReport) {
 fn render_changed_models_section(
     md: &mut String,
     models: &[crate::graph::pr_checks::ChangedModel],
+    unit_tests: &[crate::graph::pr_checks::TouchedUnitTest],
 ) {
+    if models.is_empty() && unit_tests.is_empty() {
+        return;
+    }
+    let _ = writeln!(md, "### Changed models\n");
+    render_changed_model_checks(md, models);
+    if !unit_tests.is_empty() {
+        let _ = writeln!(
+            md,
+            "Unit tests on or reading changed models; their fixtures or expected rows may need updating:\n"
+        );
+        for ut in unit_tests.iter().take(MAX_ROWS) {
+            let changed: Vec<String> = ut.changed.iter().map(|c| format!("`{c}`")).collect();
+            let _ = writeln!(
+                md,
+                "- `{}` on `{}` (changed: {})",
+                ut.name,
+                ut.model,
+                changed.join(", ")
+            );
+        }
+        if unit_tests.len() > MAX_ROWS {
+            let _ = writeln!(md, "- …and {} more", unit_tests.len() - MAX_ROWS);
+        }
+        md.push('\n');
+    }
+}
+
+fn render_changed_model_checks(md: &mut String, models: &[crate::graph::pr_checks::ChangedModel]) {
     if models.is_empty() {
         return;
     }
     let failing: Vec<_> = models.iter().filter(|m| !m.missing.is_empty()).collect();
-    let _ = writeln!(md, "### Changed models\n");
     if failing.is_empty() {
         let _ = writeln!(
             md,
@@ -865,6 +895,22 @@ mod tests {
         };
         assert!(render_markdown(&all_ok).contains("✅ All 1 added or modified models pass"));
         assert!(all_ok.failures(&[FailOn::ChangedModels]).is_empty());
+    }
+
+    #[test]
+    fn touched_unit_tests_are_listed() {
+        use crate::graph::pr_checks::TouchedUnitTest;
+        let report = CiReport {
+            unit_tests: vec![TouchedUnitTest {
+                name: "ut_m".into(),
+                model: "m".into(),
+                changed: vec!["upstream".into()],
+            }],
+            ..Default::default()
+        };
+        let md = render_markdown(&report);
+        assert!(md.contains("### Changed models"));
+        assert!(md.contains("- `ut_m` on `m` (changed: `upstream`)"));
     }
 
     #[test]

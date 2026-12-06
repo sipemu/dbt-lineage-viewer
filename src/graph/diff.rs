@@ -352,6 +352,7 @@ pub fn diff_git(project_dir: &Path, base: &str, head: Option<&str>) -> Result<Li
 #[derive(Debug, Default)]
 pub struct PrChecks {
     pub changed_models: Vec<crate::graph::pr_checks::ChangedModel>,
+    pub unit_tests: Vec<crate::graph::pr_checks::TouchedUnitTest>,
     /// Only when a lint config was given.
     pub lint_delta: Option<crate::graph::pr_checks::LintDelta>,
 }
@@ -416,6 +417,7 @@ pub fn diff_git_with_head(
     );
     let checks = PrChecks {
         changed_models: crate::graph::pr_checks::changed_models(&diff, &head_graph, head_root),
+        unit_tests: crate::graph::pr_checks::touched_unit_tests(&diff, head_root),
         lint_delta: lint.map(|config| {
             crate::graph::pr_checks::lint_delta(
                 (&base_graph, base_tree.path()),
