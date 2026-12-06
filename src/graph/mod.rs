@@ -11,6 +11,7 @@ pub mod macros;
 pub mod perf;
 pub mod plan;
 pub mod pr_checks;
+pub mod selector;
 pub mod state;
 pub mod summary;
 pub mod types;

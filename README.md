@@ -85,7 +85,7 @@
 
 ### Filtering and node types
 
-- **Selector expressions** — `-s tag:finance,path:marts` filters by tag, path, or model name (comma-separated)
+- **dbt selector syntax** — `-s "tag:finance,path:models/marts +orders"` and `--exclude`: space = union, comma = intersection, graph operators (`+m`, `m+`, `2+m`, `@m`), methods `fqn`, `tag`, `path`, `file`, `package`, `config.materialized`, `source`, `resource_type`, `exposure`, `metric`, `access`, `group`, and `*` wildcards
 - **Node-type filters** — `--include-tests`, `--include-seeds`, `--include-snapshots`, `--include-exposures`
 - **Node-type support** — models, sources, seeds, snapshots, tests, exposures
 
@@ -332,8 +332,9 @@ dbt-lineage stg_orders -u 2 -d 1
 # Include seeds, tests, snapshots, exposures
 dbt-lineage --include-seeds --include-tests --include-snapshots --include-exposures
 
-# Selector expressions
-dbt-lineage -s tag:finance,path:marts
+# dbt selector syntax: comma = intersection, space = union, + / @ graph operators
+dbt-lineage -s "tag:finance,path:models/marts"
+dbt-lineage -s "+orders source:raw" --exclude "resource_type:exposure"
 
 # Use manifest.json instead of parsing SQL
 dbt-lineage --manifest target/manifest.json
@@ -577,7 +578,8 @@ Options:
       --include-seeds                Include seed nodes
       --include-snapshots            Include snapshot nodes
       --include-exposures            Include exposure nodes
-  -s, --select <SELECT>              Selector expression: tag:X, path:Y, or model name (comma-separated)
+  -s, --select <SELECT>              dbt node selection, e.g. `-s "tag:nightly,path:models/marts +orders"`: space = union, comma = intersection, `+`/`n+`/`@` graph operators, methods fqn, tag, path, file, package, config.materialized, source, resource_type, exposure, metric, access, group. Repeatable
+      --exclude <EXCLUDE>            Nodes to leave out, same syntax as `--select`. Repeatable
       --manifest <MANIFEST>          Use manifest.json instead of parsing SQL (path to manifest file or directory containing target/manifest.json)
       --show-columns                 Mermaid only: inline column names inside each node's label
       --group-by <GROUP_BY>          Mermaid only: group nodes by directory using Mermaid subgraphs [default: none] [possible values: none, directory]
