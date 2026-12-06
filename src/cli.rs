@@ -46,9 +46,16 @@ pub struct Cli {
     #[arg(long)]
     pub include_exposures: bool,
 
-    /// Selector expression: tag:X, path:Y, or model name (comma-separated)
+    /// dbt node selection, e.g. `-s "tag:nightly,path:models/marts +orders"`:
+    /// space = union, comma = intersection, `+`/`n+`/`@` graph operators,
+    /// methods fqn, tag, path, file, package, config.materialized, source,
+    /// resource_type, exposure, metric, access, group. Repeatable.
     #[arg(short = 's', long)]
-    pub select: Option<String>,
+    pub select: Vec<String>,
+
+    /// Nodes to leave out, same syntax as `--select`. Repeatable.
+    #[arg(long)]
+    pub exclude: Vec<String>,
 
     /// Use manifest.json instead of parsing SQL (path to manifest file or directory containing target/manifest.json)
     #[arg(long)]
@@ -745,7 +752,7 @@ mod tests {
         assert!(!cli.include_seeds);
         assert!(!cli.include_snapshots);
         assert!(!cli.include_exposures);
-        assert!(cli.select.is_none());
+        assert!(cli.select.is_empty());
         assert!(cli.manifest.is_none());
         assert!(matches!(cli.output, OutputFormat::Ascii));
     }
@@ -782,22 +789,28 @@ mod tests {
         assert!(cli.include_seeds);
         assert!(cli.include_snapshots);
         assert!(cli.include_exposures);
-        assert_eq!(
-            cli.select.as_deref(),
-            Some("tag:nightly,path:models/staging")
-        );
+        assert_eq!(cli.select, ["tag:nightly,path:models/staging"]);
     }
 
     #[test]
     fn test_select_short_flag() {
-        let cli = Cli::try_parse_from(["dbt-lineage", "-s", "orders,tag:nightly"]).unwrap();
-        assert_eq!(cli.select.as_deref(), Some("orders,tag:nightly"));
+        let cli =
+            Cli::try_parse_from(["dbt-lineage", "-s", "orders,tag:nightly", "-s", "x"]).unwrap();
+        assert_eq!(cli.select, ["orders,tag:nightly", "x"]);
     }
 
     #[test]
     fn test_select_long_flag() {
-        let cli = Cli::try_parse_from(["dbt-lineage", "--select", "path:models/staging"]).unwrap();
-        assert_eq!(cli.select.as_deref(), Some("path:models/staging"));
+        let cli = Cli::try_parse_from([
+            "dbt-lineage",
+            "--select",
+            "path:models/staging",
+            "--exclude",
+            "tag:x",
+        ])
+        .unwrap();
+        assert_eq!(cli.select, ["path:models/staging"]);
+        assert_eq!(cli.exclude, ["tag:x"]);
     }
 
     #[test]
