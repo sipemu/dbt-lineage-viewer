@@ -7,12 +7,23 @@ Notable changes per release. Full per-release notes live on the
 
 ### Changed
 
-- The DuckDB-extension fixture builds a model for every table function in
-  the registry, so CI checks each one's output columns against the
-  extensions' community builds (#85). Four registry functions those builds
-  don't have (`ts_forecast_ensemble_by`, `ts_forecast_panel_by`,
-  `ts_stationarity_by`, `theil_sen_fit_predict_by`) are listed in
-  `NOT_IN_COMMUNITY_BUILDS`.
+- Table-function definitions come in packs (`src/packs/anofox.yml`,
+  `src/packs/duckdb.yml`) that apply only to projects using them: detected
+  from the dbt profile (a DuckDB target loading the extensions) or hooks, or
+  listed in `dbt-lineage.yml` (`table_functions: {packs: [...]}`, `[]` for
+  none). Other projects no longer read `iqr(...)` or `volume(...)` the
+  anofox way (#91). See `docs/TABLE_FUNCTIONS.md`.
+- The DuckDB-extension fixture builds a model for every pack function, so CI
+  checks each one's output columns against the extensions' community builds
+  (#85). Four functions those builds don't have (`ts_forecast_ensemble_by`,
+  `ts_forecast_panel_by`, `ts_stationarity_by`, `theil_sen_fit_predict_by`)
+  are marked `ci: false`. The check runs in its own workflow, only when
+  packs or table-function code change, and weekly.
+
+### Added
+
+- `dbt-lineage.yml` can declare a project's own table functions
+  (`table_functions: {functions: [...]}`), in the format packs use.
 
 ## [0.22.0] – 2026-12-09
 

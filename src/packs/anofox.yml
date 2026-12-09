@@ -1,0 +1,203 @@
+# Table functions of the anofox DuckDB extensions (DataZooDE): what each
+# reads and the columns it returns. Format: docs/TABLE_FUNCTIONS.md.
+#
+# Measured with DuckDB 1.5.4 and the community builds;
+# scripts/accuracy-duckdb-ext builds a model per function
+# (tests/fixtures/duckdb_extensions_project/models/registry) and checks them.
+name: anofox
+description: anofox_forecast, anofox_statistics and anofox_tabular table functions
+detect:
+  adapter: duckdb
+  extensions: [anofox_forecast, anofox_statistics, anofox_tabular]
+# The extensions also register their functions under these prefixes.
+aliases: [anofox_fcst_, anofox_tab_]
+
+functions:
+  # anofox_forecast: (source, group_col, date_col, target_col, method, horizon, frequency, params)
+  - names: [ts_forecast_by]
+    output:
+      - arg: 1
+      - computed: [forecast_step]
+      - {as: ds, arg: 2}
+      - {computed: [yhat, yhat_lower, yhat_upper], from: [3]}
+      - computed: [model_name]
+  - names: [ts_forecast_ensemble_by]
+    ci: false # not in the community build
+    output:
+      - arg: 1
+      - computed: [forecast_step]
+      - {as: ds, arg: 2}
+      - {computed: [yhat, yhat_lower, yhat_upper], from: [3]}
+      - computed: [model_name]
+  - names: [ts_forecast_panel_by]
+    ci: false # not in the community build
+    output:
+      - arg: 1
+      - computed: [forecast_step]
+      - arg: 2
+      - {computed: [yhat], from: [3]}
+      - computed: [model_name]
+  # (source, group_col, date_col, target_col, xreg_cols, future_source, ...)
+  - names: [ts_forecast_exog_by]
+    tables: [0, 5]
+    output:
+      - {as: id, arg: 1}
+      - computed: [forecast_step]
+      - {as: date, arg: 2}
+      - {computed: [yhat, yhat_lower, yhat_upper], from: [3, 4]}
+      - computed: [model_name]
+  - names: [ts_cv_split_by, ts_cv_folds_by]
+    output:
+      - arg: 1
+      - arg: 2
+      - arg: 3
+      - computed: [fold_id, split]
+  - names: [ts_fill_gaps_by, ts_fill_forward_by]
+    output:
+      - arg: 1
+      - arg: 2
+      - arg: 3
+  - names: [ts_fill_nulls_forward_by, ts_fill_nulls_backward_by, ts_fill_nulls_mean_by, ts_fill_nulls_const_by]
+    output:
+      - input
+      - {computed: [filled_value], from: [3]}
+  - names:
+      - ts_drop_short_by
+      - ts_drop_constant_by
+      - ts_drop_zeros_by
+      - ts_drop_leading_zeros_by
+      - ts_drop_trailing_zeros_by
+      - ts_drop_edge_zeros_by
+      - ts_drop_gappy_by
+    output: [input]
+  - names: [ts_diff_by]
+    output:
+      - arg: 1
+      - arg: 2
+      - {computed: [diff_value], from: [3]}
+  - names: [ts_detrend_by]
+    output:
+      - arg: 1
+      - {computed: [trend, detrended, method, coefficients, rss, n_params], from: [3]}
+  - names: [ts_stats_by]
+    output:
+      - arg: 1
+      - computed: [length, n_nulls, n_nan, n_zeros, n_positive, n_negative, n_unique_values,
+          is_constant, n_zeros_start, n_zeros_end, plateau_size, plateau_size_nonzero, mean,
+          median, std_dev, variance, min, max, range, sum, skewness, kurtosis, tail_index,
+          bimodality_coef, trimmed_mean, coef_variation, q1, q3, iqr, autocorr_lag1,
+          trend_strength, seasonality_strength, entropy, stability, expected_length, n_gaps]
+        from: [3]
+  - names: [ts_detect_changepoints_by]
+    output:
+      - arg: 1
+      - arg: 2
+      - {computed: [is_changepoint, changepoint_probability], from: [3]}
+  - names: [ts_detect_peaks_by]
+    output:
+      - arg: 1
+      - {computed: [peaks, n_peaks, inter_peak_distances, mean_period], from: [3]}
+  - names: [ts_detect_periods_by]
+    output:
+      - arg: 1
+      - {computed: [periods, n_periods, primary_period, method], from: [3]}
+  - names: [ts_classify_seasonality_by]
+    output:
+      - arg: 1
+      - computed: [timing_classification, modulation_type, has_stable_timing,
+          timing_variability, seasonal_strength, is_seasonal, cycle_strengths, weak_seasons]
+        from: [3]
+  - names: [ts_mstl_decomposition_by]
+    output:
+      - arg: 1
+      - {computed: [trend, seasonal, remainder, periods], from: [3]}
+  - names: [ts_data_quality_by]
+    output:
+      - {as: unique_id, arg: 1}
+      - computed: [structural_score, temporal_score, magnitude_score, behavioral_score,
+          overall_score, n_gaps, n_missing, is_constant]
+        from: [2, 3]
+  - names: [ts_stationarity_by]
+    ci: false # not in the community build
+    output:
+      - arg: 1
+      - {computed: [stationarity], from: [3]}
+
+  # anofox_statistics: (source, group_col, y_col, x_cols, options): the input
+  # rows with the model's prediction.
+  - names:
+      - ols_fit_predict_by
+      - ridge_fit_predict_by
+      - elasticnet_fit_predict_by
+      - huber_fit_predict_by
+      - ransac_fit_predict_by
+      - rls_fit_predict_by
+      - poisson_fit_predict_by
+      - alm_fit_predict_by
+      - bls_fit_predict_by
+    output:
+      - input
+      - {computed: [yhat, yhat_lower, yhat_upper], from: [2, 3]}
+      - computed: [is_training]
+  - names: [theil_sen_fit_predict_by]
+    ci: false # not in the community build
+    output:
+      - input
+      - {computed: [yhat, yhat_lower, yhat_upper], from: [2, 3]}
+      - computed: [is_training]
+  - names: [quantile_fit_predict_by, pls_fit_predict_by, isotonic_fit_predict_by]
+    output:
+      - input
+      - {computed: [yhat], from: [2, 3]}
+      - computed: [is_training]
+  # (source, group_col, y_col, x_cols, weight_col, options)
+  - names: [wls_fit_predict_by]
+    output:
+      - input
+      - {computed: [yhat, yhat_lower, yhat_upper], from: [2, 3, 4]}
+      - computed: [is_training]
+  - names: [aid_by]
+    output:
+      - arg: 1
+      - computed: [demand_type, is_intermittent, distribution, mean, variance, zero_proportion,
+          n_observations, has_stockouts, is_new_product, is_obsolete_product, stockout_count,
+          new_product_count, obsolete_product_count, high_outlier_count, low_outlier_count]
+        from: [2]
+  - names: [aid_anomaly_by]
+    output:
+      - arg: 1
+      - arg: 2
+      - {computed: [stockout, new_product, obsolete_product, high_outlier, low_outlier], from: [3]}
+
+  # anofox_tabular: one-row checks of a table (and a column).
+  - names: [null_rate]
+    output:
+      - {computed: [status, null_count, total_count, null_rate, threshold, message], from: [1]}
+  - names: [distinct_count]
+    output:
+      - {computed: [status, distinct_count, min_threshold, max_threshold, message], from: [1]}
+  - names: [zscore]
+    output:
+      - computed: [status, mean, stddev, outlier_count, total_count, outlier_rate, threshold, message]
+        from: [1]
+  - names: [iqr]
+    output:
+      - computed: [status, q1, q3, iqr, lower_bound, upper_bound, outlier_count, total_count,
+          multiplier, message]
+        from: [1]
+  - names: [isolation_forest]
+    output:
+      - computed: [status, outlier_count, total_count, avg_value, contamination, n_trees, message]
+        from: [1]
+  - names: [volume]
+    output:
+      - computed: [status, row_count, min_threshold, max_threshold, message]
+  - names: [schema_check]
+    output:
+      - computed: [status, missing_columns, message]
+  # (source_table, target_table, primary_key, ...)
+  - names: [diff_joindiff]
+    tables: [0, 1]
+    output:
+      - computed: [diff_type]
+      - input

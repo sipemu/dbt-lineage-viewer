@@ -1,0 +1,10 @@
+# DuckDB's own table functions that read a relation named in an argument.
+# Format: docs/TABLE_FUNCTIONS.md.
+name: duckdb
+description: DuckDB built-in table functions (query_table)
+detect:
+  adapter: duckdb
+
+functions:
+  - names: [query_table]
+    output: [input]

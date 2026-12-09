@@ -9,6 +9,8 @@
 //! ci:
 //!   hide_sections: [gaps]
 //!   changed_model_checks: [description, tests]
+//! table_functions:            # see crate::parser::packs
+//!   packs: [anofox]
 //! ```
 //!
 //! Command-line flags apply on top: `--disable`/`--enable` after the file's
@@ -34,6 +36,9 @@ pub struct Config {
     pub lint: LintSettings,
     #[serde(default)]
     pub ci: CiSettings,
+    /// Table-function packs and the project's own table functions.
+    #[serde(default)]
+    pub table_functions: crate::parser::packs::Settings,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -85,6 +90,7 @@ impl Config {
                 );
             }
         }
+        config.table_functions.validate()?;
         Ok(config)
     }
 

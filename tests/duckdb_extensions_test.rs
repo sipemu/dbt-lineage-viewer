@@ -193,22 +193,59 @@ fn called_functions(dir: &Path, out: &mut std::collections::BTreeSet<String>) {
 }
 
 #[test]
-fn every_registry_function_is_built() {
-    use dbt_lineage::parser::table_functions::{NOT_IN_COMMUNITY_BUILDS, REGISTRY};
+fn every_pack_function_is_built() {
     let mut called = std::collections::BTreeSet::new();
     called_functions(&fixture().join("models"), &mut called);
-    let unbuilt: Vec<&str> = REGISTRY
-        .iter()
-        .map(|f| f.name)
-        .filter(|n| !called.contains(*n) && !NOT_IN_COMMUNITY_BUILDS.contains(n))
-        .collect();
-    assert!(
-        unbuilt.is_empty(),
-        "add a model calling each to tests/fixtures/duckdb_extensions_project/models/registry: {unbuilt:?}"
-    );
-    let exempt_but_called: Vec<&&str> = NOT_IN_COMMUNITY_BUILDS
-        .iter()
-        .filter(|n| called.contains(**n))
-        .collect();
-    assert!(exempt_but_called.is_empty(), "{exempt_but_called:?}");
+    for pack in dbt_lineage::parser::packs::builtin() {
+        for def in &pack.functions {
+            for name in &def.names {
+                // `ci: false`: missing from the builds CI installs.
+                assert_eq!(
+                    called.contains(name),
+                    def.ci,
+                    "{}: {name} (ci: {}); a model calling it belongs in \
+                     tests/fixtures/duckdb_extensions_project/models/registry",
+                    pack.name,
+                    def.ci
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn packs_follow_the_project() {
+    // The fixture's profile loads the anofox extensions: detected.
+    let dir = project();
+    assert!(lineage_gaps(&graph(dir.path()), dir.path(), [].into_iter()).is_empty());
+    let detected = model_output_columns(&graph(dir.path()), dir.path(), None);
+    assert!(detected.contains_key("model.demand_forecast"));
+
+    // Turned off in dbt-lineage.yml: the functions are unknown, lineage
+    // stops there and the models are gaps.
+    std::fs::write(
+        dir.path().join("dbt-lineage.yml"),
+        "table_functions:\n  packs: []\n",
+    )
+    .unwrap();
+    let g = graph(dir.path());
+    let off = model_output_columns(&g, dir.path(), None);
+    assert!(off
+        .get("model.demand_forecast")
+        .is_none_or(|cols| cols == &["*"]));
+    let gaps = lineage_gaps(&g, dir.path(), g.node_indices());
+    assert!(gaps.iter().any(|gap| gap.model == "demand_forecast"
+        && gap.reasons == [GapReason::TableFunction("ts_forecast_by()".into())]));
+    // Strings naming a model are still hidden dependencies without the pack.
+    let sql = dir.path().join("models/forecast/demand_forecast.sql");
+    let text = std::fs::read_to_string(&sql).unwrap();
+    std::fs::write(
+        &sql,
+        text.lines()
+            .filter(|l| !l.contains("depends_on"))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+    .unwrap();
+    assert_eq!(hidden(dir.path()).len(), 1);
 }

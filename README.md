@@ -54,7 +54,7 @@
 ### Column-level lineage
 
 - AST-backed analyzer via [`sqlparser`](https://crates.io/crates/sqlparser) (0.6.0+) handles aliases, JOINs, aggregations, and CTEs with proper transformation classification (`Direct`, `Aliased`, `Derived`)
-- Through table functions that read a table named in their arguments: the anofox DuckDB extensions' forecasting, statistics and data-quality functions (`select * from ts_forecast_by('{{ ref("sales") }}', material, week, qty, ...)`) and DuckDB's `query_table`; see [DuckDB extensions](#duckdb-extensions)
+- Through table functions that read a table named in their arguments (`select * from ts_forecast_by('{{ ref("sales") }}', material, week, qty, ...)`), from packs that apply only to projects using them (anofox DuckDB extensions, DuckDB's `query_table`) and the project's own definitions; see [DuckDB extensions](#duckdb-extensions)
 - Regex-based analyzer remains as a fallback for dialect-specific syntax sqlparser can't yet parse
 
 ### MCP server (AI-agent integration)
@@ -189,8 +189,12 @@ DuckDB extensions such as anofox_forecast take their input table by name
 (`ts_forecast_by('weekly_sales', ...)`), which dbt only sees through a
 `ref()` rendered into the string or a `-- depends_on:` comment. `lint`
 reports a model that names a table without either (`hidden-dependency`),
-and column lineage follows about 50 of the anofox extensions' table
-functions to the columns they read; others are listed as lineage gaps.
+and column lineage follows the table functions it knows to the columns they
+read; others are listed as lineage gaps. The definitions come in packs that
+a project gets only when its dbt profile loads the extensions (the anofox
+pack covers about 50 functions of anofox_forecast, anofox_statistics and
+anofox_tabular), and a project can declare its own functions in
+`dbt-lineage.yml`: see [`docs/TABLE_FUNCTIONS.md`](docs/TABLE_FUNCTIONS.md).
 [`tests/fixtures/duckdb_extensions_project`](tests/fixtures/duckdb_extensions_project)
 is a pipeline written this way: CI builds it with dbt v2 and the
 extensions' community builds

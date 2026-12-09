@@ -348,11 +348,12 @@ pub fn hidden_dependency_findings(graph: &LineageGraph, root: &Path) -> Vec<Lint
                 .then_some((idx, path))
         })
         .collect();
+    let functions = crate::parser::packs::for_project(root);
     let scans: Vec<(NodeIndex, crate::parser::table_functions::Scan)> = models
         .into_par_iter()
         .filter_map(|(idx, path)| {
             let sql = std::fs::read_to_string(root.join(path)).ok()?;
-            Some((idx, crate::parser::table_functions::scan(&sql)?))
+            Some((idx, crate::parser::table_functions::scan(&sql, &functions)?))
         })
         .collect();
     let mut out = Vec::new();
@@ -1155,6 +1156,12 @@ mod tests {
         );
         let models = tmp.path().join("models");
         std::fs::create_dir_all(&models).unwrap();
+        // ts_stats_by's input as an identifier needs the pack.
+        std::fs::write(
+            tmp.path().join("dbt-lineage.yml"),
+            "table_functions: {packs: [anofox]}",
+        )
+        .unwrap();
         let fc = "select * from ts_forecast_by('weekly_sales', material, week, qty, 'Naive', 4, '1w', MAP{})";
         for (name, sql) in [
             (
