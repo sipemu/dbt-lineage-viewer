@@ -47,6 +47,7 @@ use crate::graph::types::{LineageGraph, NodeType};
 
 use super::column_lineage::{ColumnConfidence, ColumnEdge, ColumnLineage};
 use super::manifest::{normalize_relation, CompiledSql};
+use super::table_functions;
 
 /// Resolve column lineage for the entire graph using the SQL AST. Relative
 /// node file paths are read relative to `root`. Models whose compiled SQL is
@@ -160,10 +161,14 @@ fn analyze_graph(
             .collect();
         let declared = schema.get(&node.unique_id).cloned().unwrap_or_default();
         let model = match compiled.and_then(|c| c.sql.get(&node.unique_id).map(|sql| (c, sql))) {
-            Some((c, compiled_sql)) => {
-                analyze_compiled(compiled_sql, &c.relations, &schema, &declared)
-                    .or_else(|| analyze_model(&sql, &relations, &schema, &parents, &declared))
-            }
+            Some((c, compiled_sql)) => analyze_compiled(
+                compiled_sql,
+                &c.relations,
+                &relations.by_name,
+                &schema,
+                &declared,
+            )
+            .or_else(|| analyze_model(&sql, &relations, &schema, &parents, &declared)),
             None => {
                 // Render like `dbt compile` where Jinja shapes the SQL.
                 let rendered = needs_render(&sql)
@@ -188,7 +193,15 @@ fn analyze_graph(
                     })
                     .flatten();
                 rendered
-                    .and_then(|r| analyze_rendered(&r.sql, &r.relations, &schema, &declared))
+                    .and_then(|r| {
+                        analyze_rendered(
+                            &r.sql,
+                            &r.relations,
+                            &relations.by_name,
+                            &schema,
+                            &declared,
+                        )
+                    })
                     .or_else(|| analyze_model(&sql, &relations, &schema, &parents, &declared))
             }
         };
@@ -285,13 +298,15 @@ pub fn analyze_sql(
     labels: &HashMap<String, String>,
     schema: &HashMap<String, Vec<String>>,
 ) -> Vec<ColumnEdge> {
+    let sources: HashSet<String> = schema
+        .keys()
+        .filter(|k| k.starts_with("source."))
+        .cloned()
+        .collect();
     let relations = Relations {
+        by_name: names_of(labels, &sources),
         by_ref: labels.clone(),
-        sources: schema
-            .keys()
-            .filter(|k| k.starts_with("source."))
-            .cloned()
-            .collect(),
+        sources,
     };
     analyze_model(sql, &relations, schema, &[], &[])
         .map(|m| {
@@ -313,6 +328,9 @@ struct Relations {
     by_ref: HashMap<String, String>,
     /// Known `source.<source>.<table>` ids.
     sources: HashSet<String>,
+    /// Relation name as written in SQL → node id: ref names, and
+    /// `<source>.<table>` / `<table>` for sources.
+    by_name: HashMap<String, String>,
 }
 
 impl Relations {
@@ -340,7 +358,12 @@ impl Relations {
                 _ => {}
             }
         }
-        Relations { by_ref, sources }
+        let by_name = names_of(&by_ref, &sources);
+        Relations {
+            by_ref,
+            sources,
+            by_name,
+        }
     }
 
     /// Node id of `ref(name[, v=version])`. A versioned model's nodes are
@@ -349,6 +372,26 @@ impl Relations {
     fn resolve_ref(&self, name: &str, version: Option<&str>) -> String {
         resolve_ref_in(&self.by_ref, name, version)
     }
+}
+
+/// Relation names a model may write instead of `ref()` / `source()`.
+fn names_of(
+    by_ref: &HashMap<String, String>,
+    sources: &HashSet<String>,
+) -> HashMap<String, String> {
+    let mut by_name = by_ref.clone();
+    let mut sources: Vec<&String> = sources.iter().collect();
+    sources.sort();
+    for id in sources {
+        let mut parts = id.splitn(3, '.').skip(1);
+        if let (Some(source), Some(table)) = (parts.next(), parts.next()) {
+            by_name.insert(format!("{source}.{table}"), id.clone());
+            by_name
+                .entry(table.to_string())
+                .or_insert_with(|| id.clone());
+        }
+    }
+    by_name
 }
 
 /// Node id of `ref(name[, v=version])` given ref name → node id.
@@ -570,6 +613,9 @@ struct Binder<'a> {
     placeholders: &'a [String],
     /// Compiled SQL: normalized relation name → node id.
     relations: Option<&'a HashMap<String, String>>,
+    /// Relation names a table function's arguments may give (see
+    /// [`Relations::by_name`]).
+    names: &'a HashMap<String, String>,
 }
 
 /// dbt inlines ephemeral models into compiled SQL as CTEs with this prefix.
@@ -630,6 +676,30 @@ impl Binder<'_> {
                     self.flatten(s, col, out, depth + 1);
                 }
             }
+        }
+    }
+
+    /// Whether a column is computed somewhere between `rel` and the graph
+    /// nodes it comes from (`a + b`, a forecast), rather than passed through.
+    fn is_computed(&self, rel: &Rel, col: &str, depth: usize) -> bool {
+        if depth > 32 {
+            return false;
+        }
+        let Rel::Derived(scope) = rel else {
+            return false;
+        };
+        match scope.cols.iter().find(|(c, _, _)| c == col) {
+            Some((_, inputs, bare)) => {
+                !bare
+                    || inputs
+                        .iter()
+                        .any(|i| self.is_computed(&i.rel, &i.col, depth + 1))
+            }
+            None => scope
+                .stars
+                .iter()
+                .filter(|s| scope.stars.len() == 1 || self.may_have(s, col))
+                .any(|s| self.is_computed(s, col, depth + 1)),
         }
     }
 
@@ -747,6 +817,15 @@ impl Binder<'_> {
         rels: &mut Vec<(String, Rel)>,
     ) {
         match factor {
+            TableFactor::Table {
+                name,
+                alias,
+                args: Some(args),
+                ..
+            } => self.table_function(name, &args.args, alias.as_ref(), ctes, rels),
+            TableFactor::Function {
+                name, args, alias, ..
+            } => self.table_function(name, args, alias.as_ref(), ctes, rels),
             TableFactor::Table { name, alias, .. } => {
                 let last = name
                     .0
@@ -799,6 +878,116 @@ impl Binder<'_> {
             } => self.table_with_joins(table_with_joins, ctes, rels),
             _ => {}
         }
+    }
+
+    /// `from ts_forecast_by('weekly_sales', material, week, qty, ...)`: a
+    /// table function [`table_functions::lookup`] knows yields columns of the
+    /// relation its arguments name; any other is a relation without edges.
+    fn table_function(
+        &self,
+        name: &sqlparser::ast::ObjectName,
+        args: &[sqlparser::ast::FunctionArg],
+        alias: Option<&sqlparser::ast::TableAlias>,
+        ctes: &HashMap<String, Rel>,
+        rels: &mut Vec<(String, Rel)>,
+    ) {
+        let fname = name
+            .0
+            .last()
+            .map(|i| i.value.to_lowercase())
+            .unwrap_or_default();
+        let alias = alias.map(|a| a.name.value.to_lowercase()).unwrap_or(fname);
+        let Some(f) = table_functions::lookup(name) else {
+            rels.push((alias, Rel::Unknown));
+            return;
+        };
+        let input = f
+            .tables
+            .first()
+            .and_then(|&i| table_functions::positional(args, i))
+            .and_then(table_functions::relation_name)
+            .map(|n| self.named_relation(&n, ctes))
+            .unwrap_or(Rel::Unknown);
+        let cols_of = |i: usize| {
+            table_functions::positional(args, i)
+                .map(table_functions::column_names)
+                .unwrap_or_default()
+        };
+        let read = |cols: Vec<String>| -> Vec<Input> {
+            cols.into_iter()
+                .map(|col| Input {
+                    rel: input.clone(),
+                    col,
+                })
+                .collect()
+        };
+        let mut scope = Scope::default();
+        for out in f.output {
+            match *out {
+                table_functions::Out::Arg(i) => {
+                    for c in cols_of(i) {
+                        scope.cols.push((c.clone(), read(vec![c]), true));
+                    }
+                }
+                table_functions::Out::Renamed(to, i) => {
+                    scope.cols.push((to.to_string(), read(cols_of(i)), true));
+                }
+                table_functions::Out::Computed(names, from) => {
+                    let inputs: Vec<String> = from.iter().flat_map(|&i| cols_of(i)).collect();
+                    for n in names {
+                        scope
+                            .cols
+                            .push((n.to_string(), read(inputs.clone()), false));
+                    }
+                }
+                // Spelled out where known, to keep the output's column order.
+                table_functions::Out::Input => match self.columns(&input, 0) {
+                    Some(cols) => {
+                        for c in cols {
+                            scope.cols.push((c.clone(), read(vec![c]), true));
+                        }
+                    }
+                    None => scope.stars.push(input.clone()),
+                },
+            }
+        }
+        rels.push((alias, Rel::Derived(Rc::new(scope))));
+    }
+
+    /// The relation a table function's argument names: a ref rendered into
+    /// the string, a relation of compiled SQL, a CTE, or a model, seed,
+    /// snapshot or source by name.
+    fn named_relation(&self, name: &str, ctes: &HashMap<String, Rel>) -> Rel {
+        if let Some(id) = name
+            .trim()
+            .strip_prefix(REL_PREFIX)
+            .and_then(|s| s.strip_suffix("__"))
+            .and_then(|s| s.parse::<usize>().ok())
+            .and_then(|i| self.placeholders.get(i))
+        {
+            return Rel::Base(id.clone());
+        }
+        if let Some(id) = self
+            .relations
+            .and_then(|r| r.get(&normalize_relation(name)))
+        {
+            return Rel::Base(id.clone());
+        }
+        let parts = table_functions::name_parts(name);
+        let Some(last) = parts.last() else {
+            return Rel::Unknown;
+        };
+        if parts.len() == 1 {
+            if let Some(cte) = ctes.get(last) {
+                return cte.clone();
+            }
+        }
+        let qualified = (parts.len() >= 2).then(|| format!("{}.{last}", parts[parts.len() - 2]));
+        qualified
+            .and_then(|q| self.names.get(&q))
+            .or_else(|| self.names.get(last))
+            .map(|id| Rel::Base(id.clone()))
+            .unwrap_or(Rel::Unknown)
     }
 
     /// The columns an expression reads, bound to the FROM relations. A scalar
@@ -931,6 +1120,18 @@ impl Visitor for ColumnRefs {
     }
 }
 
+/// A model's SQL as a query, its Jinja neutralised: `ref()` / `source()`
+/// become `__dbtl_rel_<i>__` placeholders, other expressions function calls.
+pub(crate) fn plain_query(sql: &str) -> Option<Query> {
+    let relations = Relations {
+        by_ref: HashMap::new(),
+        sources: HashSet::new(),
+        by_name: HashMap::new(),
+    };
+    let (cleaned, _) = neutralize_jinja(sql, &relations);
+    parse(&cleaned).or_else(|| parse(&separate_jinja_items(&cleaned)))
+}
+
 fn parse(sql: &str) -> Option<Query> {
     let dialects: [&dyn Dialect; 5] = [
         &GenericDialect {},
@@ -993,6 +1194,7 @@ fn analyze_model(
         schema,
         placeholders: &placeholders,
         relations: None,
+        names: &relations.by_name,
     };
     Some(model_result(&binder, &query, declared))
 }
@@ -1002,6 +1204,7 @@ fn analyze_model(
 fn analyze_rendered(
     sql: &str,
     relations: &[String],
+    names: &HashMap<String, String>,
     schema: &HashMap<String, Vec<String>>,
     declared: &[String],
 ) -> Option<ModelResult> {
@@ -1010,6 +1213,7 @@ fn analyze_rendered(
         schema,
         placeholders: relations,
         relations: None,
+        names,
     };
     Some(model_result(&binder, &query, declared))
 }
@@ -1019,6 +1223,7 @@ fn analyze_rendered(
 fn analyze_compiled(
     sql: &str,
     relations: &HashMap<String, String>,
+    names: &HashMap<String, String>,
     schema: &HashMap<String, Vec<String>>,
     declared: &[String],
 ) -> Option<ModelResult> {
@@ -1027,6 +1232,7 @@ fn analyze_compiled(
         schema,
         placeholders: &[],
         relations: Some(relations),
+        names,
     };
     Some(model_result(&binder, &query, declared))
 }
@@ -1042,6 +1248,7 @@ fn model_result(binder: &Binder, query: &Query, declared: &[String]) -> ModelRes
         for i in inputs {
             binder.flatten(&i.rel, &i.col, &mut sources, 0);
         }
+        let bare = *bare && !inputs.iter().any(|i| binder.is_computed(&i.rel, &i.col, 0));
         for (node, col) in sources {
             let confidence = match (bare, &col == name) {
                 (true, true) => ColumnConfidence::Direct,
@@ -1074,10 +1281,13 @@ fn model_result(binder: &Binder, query: &Query, declared: &[String]) -> ModelRes
                     }
                     let mut sources = BTreeSet::new();
                     binder.flatten(star, &col, &mut sources, 0);
+                    let computed = binder.is_computed(star, &col, 0);
                     for (node, src_col) in sources {
                         edges.push(ModelEdge {
                             source_node: node,
-                            confidence: if src_col == col {
+                            confidence: if computed {
+                                ColumnConfidence::Derived
+                            } else if src_col == col {
                                 ColumnConfidence::Direct
                             } else {
                                 ColumnConfidence::Aliased
@@ -1149,12 +1359,7 @@ pub fn sql_generated_by_jinja(sql: &str) -> bool {
     if FOR_LOOP.is_match(&JINJA_COMMENT.replace_all(sql, "")) {
         return true;
     }
-    let relations = Relations {
-        by_ref: HashMap::new(),
-        sources: HashSet::new(),
-    };
-    let (cleaned, _) = neutralize_jinja(sql, &relations);
-    match parse(&cleaned).or_else(|| parse(&separate_jinja_items(&cleaned))) {
+    match plain_query(sql) {
         Some(query) => query_has_jinja_projection(&query),
         None => true,
     }
@@ -1506,7 +1711,7 @@ mod tests {
             vec!["id".to_string(), "name".to_string()],
         )]);
         let mut got: Vec<(String, String, String)> =
-            analyze_compiled(sql, &relations, &schema, &[])
+            analyze_compiled(sql, &relations, &HashMap::new(), &schema, &[])
                 .unwrap()
                 .edges
                 .into_iter()
@@ -1549,6 +1754,91 @@ mod tests {
         assert_eq!(
             src("select id from {{ ref('dim', version='1') }}"),
             ["model.dim.v1"]
+        );
+    }
+
+    fn e(src: &str, target: &str, confidence: &str) -> (String, String, String) {
+        (src.to_string(), target.to_string(), confidence.to_string())
+    }
+
+    #[test]
+    fn table_functions_read_the_relation_their_arguments_name() {
+        let schema: &[(&str, &[&str])] = &[("model.a", &["material", "week", "qty", "price"])];
+        // By name in a string, with the dependency in a comment.
+        assert_eq!(
+            edges(
+                "-- depends_on: {{ ref('a') }}\n\
+                 select * from ts_forecast_by('a', material, week, qty, 'AutoETS', 4, '1w', MAP{'confidence_level': '0.9'})",
+                schema
+            ),
+            vec![
+                e("model.a.material", "material", "Direct"),
+                e("model.a.qty", "yhat", "Derived"),
+                e("model.a.qty", "yhat_lower", "Derived"),
+                e("model.a.qty", "yhat_upper", "Derived"),
+                e("model.a.week", "ds", "Aliased"),
+            ]
+        );
+        // A ref rendered into the string; an identifier; an alias prefix.
+        let rendered = "select f.material, f.mean as mean_qty \
+             from anofox_fcst_ts_stats_by('{{ ref(\"a\") }}', material, week, qty, '1w') f";
+        let identifier =
+            "select material, mean as mean_qty from ts_stats_by(a, material, week, qty, '1w')";
+        for sql in [rendered, identifier] {
+            assert_eq!(
+                edges(sql, schema),
+                vec![
+                    e("model.a.material", "material", "Direct"),
+                    e("model.a.qty", "mean_qty", "Derived"),
+                ],
+                "{sql}"
+            );
+        }
+        // Input columns pass through, the prediction comes from y and x.
+        assert_eq!(
+            edges(
+                "select * from ols_fit_predict_by('a', material, qty, [price], {'intercept': true})",
+                schema
+            )
+            .into_iter()
+            .filter(|(_, t, _)| ["week", "yhat"].contains(&t.as_str()))
+            .collect::<Vec<_>>(),
+            vec![
+                e("model.a.price", "yhat", "Derived"),
+                e("model.a.qty", "yhat", "Derived"),
+                e("model.a.week", "week", "Direct"),
+            ]
+        );
+        // A CTE named in the string.
+        assert_eq!(
+            pairs(
+                "with base as (select material, week, qty from {{ ref('a') }}) \
+                 select * from ts_fill_gaps_by('base', material, week, qty, '1w')",
+                &[]
+            ),
+            vec![
+                p("model.a.material", "material"),
+                p("model.a.qty", "qty"),
+                p("model.a.week", "week")
+            ]
+        );
+        // Unknown functions yield nothing.
+        assert!(pairs("select * from cold_start_analogs('a', 5)", schema).is_empty());
+    }
+
+    #[test]
+    fn computed_columns_stay_derived_through_ctes() {
+        assert_eq!(
+            edges(
+                "with c as (select x + y as s from {{ ref('a') }}) select s, s as t from c",
+                &[]
+            ),
+            vec![
+                e("model.a.x", "s", "Derived"),
+                e("model.a.x", "t", "Derived"),
+                e("model.a.y", "s", "Derived"),
+                e("model.a.y", "t", "Derived"),
+            ]
         );
     }
 

@@ -703,6 +703,7 @@ fn lint_project(
 ) -> graph::lint::LintReport {
     graph::lint::lint_with_yaml(
         dag,
+        project_dir,
         &graph::governance::load_governance(project_dir),
         &graph::governance::load_lint_ignores(project_dir),
         config,

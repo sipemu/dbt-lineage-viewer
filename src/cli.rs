@@ -270,7 +270,7 @@ pub enum Command {
         /// Disable rules (repeatable or comma-separated), after
         /// `dbt-lineage.yml`. On by default: unused-source, undefined-source,
         /// dead-end-model, missing-description, model-without-source,
-        /// circular-ref, private-ref, deprecated-ref.
+        /// circular-ref, private-ref, deprecated-ref, hidden-dependency.
         #[arg(long = "disable", value_delimiter = ',')]
         disable: Vec<String>,
         /// Enable opt-in rules (`all` for every rule): source-outside-staging,

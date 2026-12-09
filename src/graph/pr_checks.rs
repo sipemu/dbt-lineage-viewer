@@ -43,6 +43,7 @@ pub fn lint_delta(
     let lint_at = |graph, root: &Path| {
         lint_with_yaml(
             graph,
+            root,
             &load_governance(root),
             &super::governance::load_lint_ignores(root),
             config,

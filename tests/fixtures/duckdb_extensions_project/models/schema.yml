@@ -1,0 +1,20 @@
+version: 2
+
+models:
+  - name: demand_forecast
+    description: 4-week AutoETS forecast per material.
+    columns:
+      - name: material
+        data_tests: [not_null]
+      - name: yhat
+        data_tests: [not_null]
+  - name: material_outlook
+    description: Forecast against the history, per material.
+    columns:
+      - name: material
+        data_tests: [unique, not_null]
+  - name: price_model
+    description: OLS fit of quantity on price and promotion, per material.
+    columns:
+      - name: yhat
+        data_tests: [not_null]

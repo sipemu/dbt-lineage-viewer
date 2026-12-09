@@ -1,0 +1,15 @@
+# DuckDB in a local file. dbt v2 installs `extensions:` from DuckDB's core
+# repository, so the anofox extensions (community repository) must be
+# installed beforehand: scripts/accuracy-duckdb-ext/run.sh does that in a
+# scratch HOME.
+ext_pipeline:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: "{{ env_var('EXT_PIPELINE_DB', 'target/ext_pipeline.duckdb') }}"
+      threads: 1
+      extensions:
+        - anofox_forecast
+        - anofox_statistics
+        - anofox_tabular

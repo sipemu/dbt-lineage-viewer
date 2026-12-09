@@ -408,7 +408,8 @@ fn render_gaps_section(md: &mut String, gaps: &[crate::graph::gaps::LineageGap])
     let _ = writeln!(
         md,
         "dbt-lineage reads SQL without running dbt. In these models on the impact path, Jinja \
-         decides part of the lineage at render time, so the impact above may miss some \
+         decides part of the lineage at render time, or a table function whose output \
+         dbt-lineage doesn't know writes the columns, so the impact above may miss some \
          dependencies or columns.\n"
     );
     let _ = writeln!(md, "<details><summary>{} model(s)</summary>\n", gaps.len());
@@ -425,6 +426,9 @@ fn render_gaps_section(md: &mut String, gaps: &[crate::graph::gaps::LineageGap])
                 GapReason::GeneratedSql => "columns written by a Jinja loop or macro".to_string(),
                 GapReason::DataDependent(call) => {
                     format!("columns depend on warehouse data: `{}`", escape(call))
+                }
+                GapReason::TableFunction(call) => {
+                    format!("columns come from table function `{}`", escape(call))
                 }
             })
             .collect();
@@ -819,6 +823,7 @@ mod tests {
                     GapReason::DynamicRef("ref(var('x'))".into()),
                     GapReason::GeneratedSql,
                     GapReason::DataDependent("run_query()".into()),
+                    GapReason::TableFunction("cold_start_analogs()".into()),
                 ],
             }],
             ..Default::default()
@@ -826,7 +831,7 @@ mod tests {
         let md = render_markdown(&report);
         assert!(md.contains("### ⚠️ Lineage may be incomplete"));
         assert!(md.contains(
-            "| `fct` | dependency computed at render time: `ref(var('x'))`; columns written by a Jinja loop or macro; columns depend on warehouse data: `run_query()` |"
+            "| `fct` | dependency computed at render time: `ref(var('x'))`; columns written by a Jinja loop or macro; columns depend on warehouse data: `run_query()`; columns come from table function `cold_start_analogs()` |"
         ));
         assert!(md.contains("<details><summary>1 model(s)</summary>"));
         assert!(!render_markdown(&CiReport::default()).contains("may be incomplete"));
