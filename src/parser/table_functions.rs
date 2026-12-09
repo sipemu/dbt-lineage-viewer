@@ -18,40 +18,117 @@ use sqlparser::ast::{
     Expr, FunctionArg, FunctionArgExpr, ObjectName, Query, TableFactor, Value, Visit, Visitor,
 };
 
+/// An argument of a call: by position (from 0) or by name (`group_col :=`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(untagged)]
+pub enum ArgRef {
+    Pos(usize),
+    Named(String),
+}
+
+/// Where an output column's values come from.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Src {
+    /// The column(s) an argument names.
+    Arg(ArgRef),
+    /// A fixed column of the table an argument names (or its default):
+    /// `bom_header.parent_material_id`.
+    Column(ArgRef, String),
+}
+
 /// How output columns come from a table function's arguments.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Out {
-    /// The columns an argument names, under their own names (group keys).
-    Arg(usize),
-    /// A column with a fixed name holding the column an argument names
-    /// (`ds` for the date column of `ts_forecast_by`).
-    Renamed(String, usize),
-    /// Columns computed from the columns the arguments name.
-    Computed(Vec<String>, Vec<usize>),
+    /// The columns an argument names, under their own names (group keys);
+    /// none when the argument is left out.
+    Arg(ArgRef),
+    /// A column with a fixed name holding one input column (`ds` for the
+    /// date column of `ts_forecast_by`).
+    Renamed(String, Src),
+    /// Columns computed from input columns.
+    Computed(Vec<String>, Vec<Src>),
     /// Every column of the input relation, unchanged.
     Input,
 }
 
-/// A table function and the shape of its output.
+/// A table function (one form of it) and the shape of its output.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct TableFunction {
     pub name: String,
     /// Arguments naming the relations it reads. Column arguments and
     /// [`Out::Input`] refer to the first.
-    pub tables: Vec<usize>,
+    pub tables: Vec<ArgRef>,
+    /// The table a named table argument reads when it's left out.
+    pub defaults: Vec<(String, String)>,
+    /// This form applies to calls with these named arguments (batch forms).
+    pub when: Vec<String>,
     /// The columns it returns; `None`: unknown, column lineage stops here.
     pub output: Option<Vec<Out>>,
     /// Tables it reads without being told, by name.
     pub reads: Vec<String>,
 }
 
+impl TableFunction {
+    /// The table argument `table` names in a call: its expression, or (left
+    /// out) its default table.
+    pub fn table_arg<'a>(&'a self, args: &'a [FunctionArg], table: &ArgRef) -> TableArg<'a> {
+        match arg_expr(args, table) {
+            Some(e) => TableArg::Given(e),
+            None => match table {
+                ArgRef::Named(n) => self
+                    .defaults
+                    .iter()
+                    .find(|(p, _)| p == n)
+                    .map(|(_, d)| TableArg::Default(d))
+                    .unwrap_or(TableArg::Absent),
+                ArgRef::Pos(_) => TableArg::Absent,
+            },
+        }
+    }
+}
+
+/// See [`TableFunction::table_arg`].
+pub enum TableArg<'a> {
+    Given(&'a Expr),
+    Default(&'a str),
+    Absent,
+}
+
+/// The expression an argument reference picks from a call.
+pub fn arg_expr<'a>(args: &'a [FunctionArg], r: &ArgRef) -> Option<&'a Expr> {
+    match r {
+        ArgRef::Pos(i) => positional(args, *i),
+        ArgRef::Named(n) => args.iter().find_map(|a| match a {
+            FunctionArg::Named {
+                name,
+                arg: FunctionArgExpr::Expr(e),
+                ..
+            } if name.value.eq_ignore_ascii_case(n) => Some(e),
+            _ => None,
+        }),
+    }
+}
+
+/// Named arguments of a call, lowercased.
+fn named_args(args: &[FunctionArg]) -> Vec<String> {
+    args.iter()
+        .filter_map(|a| match a {
+            FunctionArg::Named { name, .. } => Some(name.value.to_lowercase()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The table functions a project uses.
 #[derive(Debug, Default, Clone)]
 pub struct TableFunctions {
-    by_name: HashMap<String, TableFunction>,
-    /// Prefixes functions are also registered under (`anofox_fcst_`).
-    aliases: Vec<String>,
+    /// Forms per name; forms with `when` first.
+    by_name: HashMap<String, Vec<TableFunction>>,
+    /// Name prefixes functions are also registered under, and what they
+    /// stand for (`anofox_fcst_` → ``, `anofox_optimize_` → `opt_`).
+    aliases: Vec<(String, String)>,
     /// Names of the packs added.
     packs: Vec<String>,
 }
@@ -62,16 +139,22 @@ impl TableFunctions {
         for f in &pack.functions {
             self.extend(f.to_functions().expect("pack was validated"));
         }
-        for a in &pack.aliases {
-            if !self.aliases.contains(a) {
-                self.aliases.push(a.clone());
+        for (from, to) in &pack.aliases {
+            let a = (from.to_lowercase(), to.to_lowercase());
+            if !self.aliases.contains(&a) {
+                self.aliases.push(a);
             }
         }
     }
 
+    /// Add functions; a form replaces an earlier one with the same name and
+    /// `when`.
     pub fn extend(&mut self, functions: impl IntoIterator<Item = TableFunction>) {
         for f in functions {
-            self.by_name.insert(f.name.clone(), f);
+            let forms = self.by_name.entry(f.name.clone()).or_default();
+            forms.retain(|g| g.when != f.when);
+            forms.push(f);
+            forms.sort_by_key(|g| std::cmp::Reverse(g.when.len()));
         }
     }
 
@@ -88,19 +171,28 @@ impl TableFunctions {
         self.by_name.keys().map(String::as_str)
     }
 
-    /// The function called `name` (any case, or under an alias prefix).
-    pub fn get(&self, name: &str) -> Option<&TableFunction> {
+    /// The forms of the function called `name` (any case, or under an
+    /// alias).
+    pub fn get(&self, name: &str) -> Option<&[TableFunction]> {
         let name = name.to_lowercase();
-        self.by_name.get(&name).or_else(|| {
-            self.aliases
-                .iter()
-                .find_map(|p| self.by_name.get(name.strip_prefix(p.as_str())?))
-        })
+        self.by_name
+            .get(&name)
+            .or_else(|| {
+                self.aliases.iter().find_map(|(from, to)| {
+                    self.by_name
+                        .get(&format!("{to}{}", name.strip_prefix(from.as_str())?))
+                })
+            })
+            .map(Vec::as_slice)
     }
 
-    /// The table function a call names (schema-qualified or not).
-    pub fn lookup(&self, name: &ObjectName) -> Option<&TableFunction> {
-        self.get(&name.0.last()?.value)
+    /// The form of a table function a call uses (schema-qualified or not).
+    pub fn lookup(&self, name: &ObjectName, args: &[FunctionArg]) -> Option<&TableFunction> {
+        let forms = self.get(&name.0.last()?.value)?;
+        let named = named_args(args);
+        forms
+            .iter()
+            .find(|f| f.when.iter().all(|w| named.contains(w)))
     }
 }
 
@@ -238,7 +330,7 @@ impl Scanner<'_> {
             .last()
             .map(|i| i.value.to_lowercase())
             .unwrap_or_default();
-        let known = self.functions.lookup(name);
+        let known = self.functions.lookup(name, args);
         // A string anywhere in the call may name a relation.
         for arg in args {
             let expr = match arg {
@@ -254,28 +346,33 @@ impl Scanner<'_> {
             }
         }
         match known {
-            // The known functions also take the table as an identifier.
             Some(f) => {
-                let (tables, reads, no_output) =
-                    (f.tables.clone(), f.reads.clone(), f.output.is_none());
-                for i in tables {
-                    match positional(args, i) {
-                        Some(expr @ (Expr::Identifier(_) | Expr::CompoundIdentifier(_))) => {
-                            if let Some(name) = relation_name(expr) {
-                                self.mention(&name, Some(&fname));
-                            }
-                        }
-                        Some(Expr::Value(_)) | None => {}
+                let mut implicit: Vec<String> = f.reads.clone();
+                let mut mentions = Vec::new();
+                let mut computed = Vec::new();
+                for t in &f.tables {
+                    match f.table_arg(args, t) {
+                        // The known functions also take the table as an identifier.
+                        TableArg::Given(
+                            expr @ (Expr::Identifier(_) | Expr::CompoundIdentifier(_)),
+                        ) => mentions.extend(relation_name(expr)),
+                        TableArg::Given(Expr::Value(_)) | TableArg::Absent => {}
                         // `getvariable('t')`, `'stg_' || x`: named at run time.
-                        Some(expr) => {
-                            let call = format!("{fname}({expr})");
-                            if !self.scan.computed_inputs.contains(&call) {
-                                self.scan.computed_inputs.push(call);
-                            }
-                        }
+                        TableArg::Given(expr) => computed.push(format!("{fname}({expr})")),
+                        // Left out: the function reads its default table.
+                        TableArg::Default(d) => implicit.push(d.to_string()),
                     }
                 }
-                for r in reads {
+                let no_output = f.output.is_none();
+                for m in mentions {
+                    self.mention(&m, Some(&fname));
+                }
+                for call in computed {
+                    if !self.scan.computed_inputs.contains(&call) {
+                        self.scan.computed_inputs.push(call);
+                    }
+                }
+                for r in implicit {
                     self.add_mention(&r, Some(&fname), true);
                 }
                 if no_output && !self.scan.unknown_functions.contains(&fname) {
@@ -406,19 +503,19 @@ mod tests {
 
     #[test]
     fn unknown_table_functions_are_listed() {
-        let sql = "select * from cold_start_analogs('CP-45', 5, min_history_months := 6) \
+        let sql = "select * from classify_to_catalogue('items', 'catalogue') \
              join range(3) r on true join read_parquet('x.parquet') p on true \
              join anofox_fcst_ts_forecast_by('t', a, b, c, 'Naive', 1, '1d', MAP{}) f on true";
         assert_eq!(
             scan(sql, &all()).unwrap().unknown_functions,
-            vec!["cold_start_analogs"]
+            vec!["classify_to_catalogue"]
         );
         // Without the pack, its functions are unknown too.
         assert_eq!(
             scan(sql, &TableFunctions::default())
                 .unwrap()
                 .unknown_functions,
-            vec!["cold_start_analogs", "anofox_fcst_ts_forecast_by"]
+            vec!["classify_to_catalogue", "anofox_fcst_ts_forecast_by"]
         );
     }
 
@@ -428,6 +525,8 @@ mod tests {
         f.extend([TableFunction {
             name: "cold_start_analogs".into(),
             tables: vec![],
+            defaults: vec![],
+            when: vec![],
             output: None,
             reads: vec!["bom_items".into()],
         }]);
@@ -457,13 +556,17 @@ mod tests {
     fn lookup_takes_aliases_and_schemas() {
         let f = all();
         let name = |s: &str| ObjectName(s.split('.').map(sqlparser::ast::Ident::new).collect());
-        let found = |s: &str| f.lookup(&name(s)).map(|t| t.name.clone());
+        let found = |s: &str| f.lookup(&name(s), &[]).map(|t| t.name.clone());
         assert_eq!(found("TS_FORECAST_BY").as_deref(), Some("ts_forecast_by"));
         assert_eq!(
             found("main.anofox_fcst_ts_stats_by").as_deref(),
             Some("ts_stats_by")
         );
         assert_eq!(found("anofox_tab_null_rate").as_deref(), Some("null_rate"));
-        assert_eq!(found("cold_start_analogs"), None);
+        assert_eq!(
+            found("anofox_optimize_pack_by").as_deref(),
+            Some("opt_pack_by")
+        );
+        assert_eq!(found("classify_to_catalogue"), None);
     }
 }

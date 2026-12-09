@@ -2,10 +2,54 @@
   "duckdb": "1.5.6",
   "extensions": {
     "anofox_forecast": "e7f3138",
+    "anofox_optimize": "v2026.12.06",
+    "anofox_scenario": "v2026.11.24",
+    "anofox_similarity": "61ed663",
     "anofox_statistics": "748a245",
     "anofox_tabular": "v2026.12.08"
   },
   "models": {
+    "bom_component": [
+      "component_id",
+      "bom_id",
+      "line_number",
+      "child_material_id",
+      "quantity_per",
+      "quantity_uom",
+      "is_fixed_quantity",
+      "scrap_percent",
+      "effective_from",
+      "effective_to",
+      "component_type",
+      "supply_type",
+      "operation_sequence",
+      "is_alternative",
+      "alternative_group",
+      "created_at",
+      "company"
+    ],
+    "bom_header": [
+      "bom_id",
+      "source_system",
+      "source_bom_id",
+      "parent_material_id",
+      "bom_type",
+      "alternative_number",
+      "revision",
+      "base_quantity",
+      "base_uom",
+      "valid_from",
+      "valid_to",
+      "plant_id",
+      "is_approved",
+      "created_at",
+      "company"
+    ],
+    "bom_items": [
+      "parent_id",
+      "child_id",
+      "quantity"
+    ],
     "demand_forecast": [
       "material",
       "forecast_step",
@@ -27,12 +71,131 @@
       "week",
       "price"
     ],
+    "goods_movements": [
+      "material_id",
+      "movement_date",
+      "quantity"
+    ],
+    "makt": [
+      "matnr",
+      "spras",
+      "maktx",
+      "mandt"
+    ],
+    "mara": [
+      "matnr",
+      "mtart",
+      "matkl",
+      "ersda",
+      "lvorm",
+      "mandt"
+    ],
     "material_outlook": [
       "material",
       "qty_next_4w",
       "mean_qty",
       "sd_qty",
       "growth"
+    ],
+    "new_products": [
+      "material_id"
+    ],
+    "opt_assets": [
+      "grp",
+      "id",
+      "ret"
+    ],
+    "opt_capacities": [
+      "dim",
+      "capacity"
+    ],
+    "opt_covariance": [
+      "from_id",
+      "to_id",
+      "value"
+    ],
+    "opt_demand": [
+      "sink",
+      "qty",
+      "priority"
+    ],
+    "opt_dims": [
+      "grp",
+      "id",
+      "dim",
+      "amount",
+      "value"
+    ],
+    "opt_items": [
+      "grp",
+      "id",
+      "value",
+      "kg",
+      "margin",
+      "demand",
+      "prio"
+    ],
+    "opt_jobs": [
+      "grp",
+      "job",
+      "proc",
+      "due",
+      "prio"
+    ],
+    "opt_lanes": [
+      "source",
+      "sink",
+      "unit_cost"
+    ],
+    "opt_lot_bom": [
+      "parent_material_id",
+      "child_material_id",
+      "quantity_per"
+    ],
+    "opt_lot_capacity": [
+      "resource",
+      "period",
+      "available"
+    ],
+    "opt_lot_demand": [
+      "item",
+      "period",
+      "qty"
+    ],
+    "opt_lot_items": [
+      "item",
+      "holding_cost",
+      "setup_cost"
+    ],
+    "opt_lot_usage": [
+      "item",
+      "resource",
+      "time_per_unit"
+    ],
+    "opt_options": [
+      "grp",
+      "unit",
+      "option",
+      "value",
+      "cost"
+    ],
+    "opt_sequence_items": [
+      "grp",
+      "item"
+    ],
+    "opt_setups": [
+      "from_id",
+      "to_id",
+      "value"
+    ],
+    "opt_substitution": [
+      "from_id",
+      "to_id",
+      "value"
+    ],
+    "opt_supply": [
+      "source",
+      "qty"
     ],
     "price_model": [
       "material",
@@ -234,6 +397,18 @@
       "yhat_upper",
       "is_training"
     ],
+    "tf_anofox_optimize_knapsack_by": [
+      "model_id",
+      "item",
+      "value",
+      "weight",
+      "selected",
+      "capacity",
+      "guarantee",
+      "bound",
+      "gap",
+      "row_order"
+    ],
     "tf_bls_fit_predict_by": [
       "material",
       "week",
@@ -244,6 +419,51 @@
       "yhat_lower",
       "yhat_upper",
       "is_training"
+    ],
+    "tf_bom_common_components": [
+      "child_material_id_1",
+      "child_material_id_2"
+    ],
+    "tf_bom_explosion_1level": [
+      "parent_material_id",
+      "child_material_id",
+      "quantity_per"
+    ],
+    "tf_bom_explosion_multilevel": [
+      "parent_material_id",
+      "child_material_id",
+      "quantity_per"
+    ],
+    "tf_bom_to_items": [
+      "parent_id",
+      "child_id",
+      "quantity"
+    ],
+    "tf_bom_where_used": [
+      "parent_material_id",
+      "child_material_id",
+      "quantity_per"
+    ],
+    "tf_cold_start_analogs": [
+      "material_id",
+      "similarity",
+      "shared_components",
+      "total_components",
+      "history_months",
+      "first_usage",
+      "last_usage",
+      "movement_weeks"
+    ],
+    "tf_cold_start_analogs_batch": [
+      "query_id",
+      "material_id",
+      "similarity",
+      "shared_components",
+      "total_components",
+      "history_months",
+      "first_usage",
+      "last_usage",
+      "movement_weeks"
     ],
     "tf_diff_joindiff": [
       "diff_type",
@@ -271,6 +491,28 @@
       "yhat_upper",
       "is_training"
     ],
+    "tf_find_similar_materials_jaccard": [
+      "material_id",
+      "similarity",
+      "shared_components",
+      "total_components"
+    ],
+    "tf_find_similar_materials_jaccard_batch": [
+      "query_id",
+      "material_id",
+      "similarity",
+      "shared_components",
+      "total_components"
+    ],
+    "tf_find_similar_materials_wl_kernel": [
+      "material_id",
+      "similarity"
+    ],
+    "tf_find_similar_materials_wl_kernel_batch": [
+      "query_id",
+      "material_id",
+      "similarity"
+    ],
     "tf_huber_fit_predict_by": [
       "material",
       "week",
@@ -281,6 +523,29 @@
       "yhat_lower",
       "yhat_upper",
       "is_training"
+    ],
+    "tf_infer_predecessors": [
+      "predecessor_id",
+      "confidence",
+      "correlation",
+      "similarity",
+      "temporal_score",
+      "predecessor_first_usage",
+      "predecessor_last_usage",
+      "successor_start",
+      "overlapping_weeks"
+    ],
+    "tf_infer_predecessors_batch": [
+      "query_id",
+      "predecessor_id",
+      "confidence",
+      "correlation",
+      "similarity",
+      "temporal_score",
+      "predecessor_first_usage",
+      "predecessor_last_usage",
+      "successor_start",
+      "overlapping_weeks"
     ],
     "tf_iqr": [
       "status",
@@ -311,6 +576,299 @@
       "promo",
       "yhat",
       "is_training"
+    ],
+    "tf_items_to_materials": [
+      "material_id",
+      "material_number",
+      "description",
+      "material_type",
+      "material_group",
+      "procurement_type",
+      "base_uom",
+      "weight",
+      "cost_per_unit",
+      "source_system",
+      "is_active",
+      "created_at",
+      "company"
+    ],
+    "tf_opt_assortment_by": [
+      "grp",
+      "model_id",
+      "item",
+      "margin",
+      "demand",
+      "listed",
+      "demand_on_delist",
+      "guarantee",
+      "bound",
+      "gap",
+      "row_order"
+    ],
+    "tf_opt_assortment_objectives_by": [
+      "grp",
+      "model_id",
+      "metric",
+      "value",
+      "conf_low",
+      "conf_high",
+      "row_order"
+    ],
+    "tf_opt_knapsack_by": [
+      "grp",
+      "model_id",
+      "item",
+      "value",
+      "weight",
+      "selected",
+      "capacity",
+      "guarantee",
+      "bound",
+      "gap",
+      "row_order"
+    ],
+    "tf_opt_knapsack_md_by": [
+      "grp",
+      "model_id",
+      "item",
+      "dim",
+      "value",
+      "weight",
+      "selected",
+      "capacity",
+      "guarantee",
+      "bound",
+      "gap",
+      "row_order"
+    ],
+    "tf_opt_knapsack_md_objectives_by": [
+      "grp",
+      "model_id",
+      "metric",
+      "value",
+      "conf_low",
+      "conf_high",
+      "row_order"
+    ],
+    "tf_opt_knapsack_objectives_by": [
+      "grp",
+      "model_id",
+      "metric",
+      "value",
+      "conf_low",
+      "conf_high",
+      "row_order"
+    ],
+    "tf_opt_lotsize_by": [
+      "model_id",
+      "item",
+      "period",
+      "demand",
+      "dependent_demand",
+      "production",
+      "setup",
+      "inventory",
+      "backlog",
+      "status",
+      "violated",
+      "guarantee",
+      "bound",
+      "gap",
+      "row_order"
+    ],
+    "tf_opt_lotsize_objectives_by": [
+      "model_id",
+      "metric",
+      "value",
+      "conf_low",
+      "conf_high",
+      "row_order"
+    ],
+    "tf_opt_mckp_by": [
+      "grp",
+      "model_id",
+      "unit",
+      "option",
+      "value",
+      "cost",
+      "budget",
+      "selected",
+      "status",
+      "violated",
+      "guarantee",
+      "bound",
+      "gap",
+      "row_order"
+    ],
+    "tf_opt_mckp_objectives_by": [
+      "grp",
+      "model_id",
+      "metric",
+      "value",
+      "conf_low",
+      "conf_high",
+      "row_order"
+    ],
+    "tf_opt_pack_by": [
+      "grp",
+      "model_id",
+      "bin",
+      "item",
+      "size",
+      "capacity",
+      "guarantee",
+      "bound",
+      "gap",
+      "row_order"
+    ],
+    "tf_opt_pack_objectives_by": [
+      "grp",
+      "model_id",
+      "metric",
+      "value",
+      "conf_low",
+      "conf_high",
+      "row_order"
+    ],
+    "tf_opt_pack_vector_by": [
+      "grp",
+      "model_id",
+      "bin",
+      "item",
+      "dim",
+      "size",
+      "capacity",
+      "guarantee",
+      "bound",
+      "gap",
+      "row_order"
+    ],
+    "tf_opt_pack_vector_objectives_by": [
+      "grp",
+      "model_id",
+      "metric",
+      "value",
+      "conf_low",
+      "conf_high",
+      "row_order"
+    ],
+    "tf_opt_portfolio_by": [
+      "grp",
+      "model_id",
+      "item",
+      "expected_return",
+      "weight",
+      "guarantee",
+      "bound",
+      "gap",
+      "row_order"
+    ],
+    "tf_opt_portfolio_objectives_by": [
+      "grp",
+      "model_id",
+      "metric",
+      "value",
+      "conf_low",
+      "conf_high",
+      "row_order"
+    ],
+    "tf_opt_schedule_by": [
+      "grp",
+      "model_id",
+      "resource",
+      "task",
+      "position",
+      "start",
+      "end",
+      "setup",
+      "processing",
+      "due",
+      "priority",
+      "tardiness",
+      "status",
+      "guarantee",
+      "bound",
+      "gap",
+      "row_order"
+    ],
+    "tf_opt_schedule_objectives_by": [
+      "grp",
+      "model_id",
+      "metric",
+      "value",
+      "conf_low",
+      "conf_high",
+      "row_order"
+    ],
+    "tf_opt_sequence_by": [
+      "grp",
+      "model_id",
+      "position",
+      "item",
+      "setup",
+      "cumulative_setup",
+      "guarantee",
+      "bound",
+      "gap",
+      "row_order"
+    ],
+    "tf_opt_sequence_objectives_by": [
+      "grp",
+      "model_id",
+      "metric",
+      "value",
+      "conf_low",
+      "conf_high",
+      "row_order"
+    ],
+    "tf_opt_transport_by": [
+      "model_id",
+      "source",
+      "sink",
+      "flow",
+      "unit_cost",
+      "cost",
+      "supply",
+      "demand",
+      "priority",
+      "unmet",
+      "fill_rate",
+      "shadow_price",
+      "status",
+      "guarantee",
+      "bound",
+      "gap",
+      "row_order"
+    ],
+    "tf_opt_transport_objectives_by": [
+      "model_id",
+      "metric",
+      "value",
+      "conf_low",
+      "conf_high",
+      "row_order"
+    ],
+    "tf_opt_wave_by": [
+      "grp",
+      "model_id",
+      "wave",
+      "item",
+      "size",
+      "capacity",
+      "priority",
+      "guarantee",
+      "bound",
+      "gap",
+      "row_order"
+    ],
+    "tf_opt_wave_objectives_by": [
+      "grp",
+      "model_id",
+      "metric",
+      "value",
+      "conf_low",
+      "conf_high",
+      "row_order"
     ],
     "tf_pls_fit_predict_by": [
       "material",
@@ -380,6 +938,32 @@
       "yhat_lower",
       "yhat_upper",
       "is_training"
+    ],
+    "tf_sap_to_materials": [
+      "material_id",
+      "material_type",
+      "material_group",
+      "description",
+      "created_date",
+      "client"
+    ],
+    "tf_sap_to_materials_with_desc": [
+      "material_id",
+      "material_type",
+      "material_group",
+      "description",
+      "created_date",
+      "client"
+    ],
+    "tf_scenario_list": [
+      "scenario_id",
+      "name",
+      "mode",
+      "frozen",
+      "parent",
+      "created_at",
+      "description",
+      "merged_at"
     ],
     "tf_schema_check": [
       "status",

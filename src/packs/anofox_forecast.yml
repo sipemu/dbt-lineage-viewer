@@ -1,19 +1,19 @@
-# Table functions of the anofox DuckDB extensions (DataZooDE): what each
-# reads and the columns it returns. Format: docs/TABLE_FUNCTIONS.md.
+# Table functions of the anofox_forecast DuckDB extension: what each reads and the
+# columns it returns. Format: docs/TABLE_FUNCTIONS.md.
 #
-# Measured with DuckDB 1.5.6 and the community builds;
+# Measured with DuckDB 1.5.6 and the community build;
 # scripts/accuracy-duckdb-ext builds a model per function
 # (tests/fixtures/duckdb_extensions_project/models/registry) and checks them.
-name: anofox
-description: anofox_forecast, anofox_statistics and anofox_tabular table functions
+name: anofox_forecast
+description: anofox_forecast table functions (forecasting, time-series preparation and statistics)
 detect:
   adapter: duckdb
-  extensions: [anofox_forecast, anofox_statistics, anofox_tabular]
-# The extensions also register their functions under these prefixes.
-aliases: [anofox_fcst_, anofox_tab_]
+  extensions: [anofox_forecast]
+# The extension also registers its functions under this prefix.
+aliases: {anofox_fcst_: ""}
 
 functions:
-  # anofox_forecast: (source, group_col, date_col, target_col, method, horizon, frequency, params)
+  # (source, group_col, date_col, target_col, method, horizon, frequency, params)
   - names: [ts_forecast_by]
     output:
       - arg: 1
@@ -119,82 +119,3 @@ functions:
     output:
       - arg: 1
       - {computed: [stationarity], from: [3]}
-
-  # anofox_statistics: (source, group_col, y_col, x_cols, options): the input
-  # rows with the model's prediction.
-  - names:
-      - ols_fit_predict_by
-      - ridge_fit_predict_by
-      - elasticnet_fit_predict_by
-      - huber_fit_predict_by
-      - ransac_fit_predict_by
-      - rls_fit_predict_by
-      - poisson_fit_predict_by
-      - alm_fit_predict_by
-      - bls_fit_predict_by
-    output:
-      - input
-      - {computed: [yhat, yhat_lower, yhat_upper], from: [2, 3]}
-      - computed: [is_training]
-  - names: [theil_sen_fit_predict_by]
-    output:
-      - input
-      - {computed: [yhat, yhat_lower, yhat_upper], from: [2, 3]}
-      - computed: [is_training]
-  - names: [quantile_fit_predict_by, pls_fit_predict_by, isotonic_fit_predict_by]
-    output:
-      - input
-      - {computed: [yhat], from: [2, 3]}
-      - computed: [is_training]
-  # (source, group_col, y_col, x_cols, weight_col, options)
-  - names: [wls_fit_predict_by]
-    output:
-      - input
-      - {computed: [yhat, yhat_lower, yhat_upper], from: [2, 3, 4]}
-      - computed: [is_training]
-  - names: [aid_by]
-    output:
-      - arg: 1
-      - computed: [demand_type, is_intermittent, distribution, mean, variance, zero_proportion,
-          n_observations, has_stockouts, is_new_product, is_obsolete_product, stockout_count,
-          new_product_count, obsolete_product_count, high_outlier_count, low_outlier_count]
-        from: [2]
-  - names: [aid_anomaly_by]
-    output:
-      - arg: 1
-      - arg: 2
-      - {computed: [stockout, new_product, obsolete_product, high_outlier, low_outlier], from: [3]}
-
-  # anofox_tabular: one-row checks of a table (and a column).
-  - names: [null_rate]
-    output:
-      - {computed: [status, null_count, total_count, null_rate, threshold, message], from: [1]}
-  - names: [distinct_count]
-    output:
-      - {computed: [status, distinct_count, min_threshold, max_threshold, message], from: [1]}
-  - names: [zscore]
-    output:
-      - computed: [status, mean, stddev, outlier_count, total_count, outlier_rate, threshold, message]
-        from: [1]
-  - names: [iqr]
-    output:
-      - computed: [status, q1, q3, iqr, lower_bound, upper_bound, outlier_count, total_count,
-          multiplier, message]
-        from: [1]
-  - names: [isolation_forest]
-    output:
-      - computed: [status, outlier_count, total_count, avg_value, contamination, n_trees, message]
-        from: [1]
-  - names: [volume]
-    output:
-      - computed: [status, row_count, min_threshold, max_threshold, message]
-  - names: [schema_check]
-    output:
-      - computed: [status, missing_columns, message]
-  # (source_table, target_table, primary_key, ...)
-  - names: [diff_joindiff]
-    tables: [0, 1]
-    output:
-      - computed: [diff_type]
-      - input
-      - computed: [changed_columns]

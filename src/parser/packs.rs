@@ -7,22 +7,28 @@
 //!
 //! ```yaml
 //! table_functions:
-//!   packs: [anofox]          # instead of detection; [] for none
+//!   packs: [anofox_forecast]          # instead of detection; [] for none
 //!   functions:
 //!     - names: [my_scores]
 //!       output: [input, {computed: [score], from: [1]}]
 //! ```
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 
-use super::table_functions::{Out, TableFunction, TableFunctions};
+use super::table_functions::{ArgRef, Out, Src, TableFunction, TableFunctions};
 
 /// The packs compiled into dbt-lineage.
 const BUILTIN: &[&str] = &[
-    include_str!("../packs/anofox.yml"),
+    include_str!("../packs/anofox_forecast.yml"),
+    include_str!("../packs/anofox_statistics.yml"),
+    include_str!("../packs/anofox_tabular.yml"),
+    include_str!("../packs/anofox_similarity.yml"),
+    include_str!("../packs/anofox_optimize.yml"),
+    include_str!("../packs/anofox_scenario.yml"),
     include_str!("../packs/duckdb.yml"),
 ];
 
@@ -35,9 +41,10 @@ pub struct Pack {
     pub description: String,
     #[serde(default)]
     pub detect: Detect,
-    /// Prefixes the functions are also registered under (`anofox_fcst_`).
+    /// Name prefixes the functions are also registered under, and what they
+    /// stand for: `{anofox_fcst_: ""}`, `{anofox_optimize_: opt_}`.
     #[serde(default)]
-    pub aliases: Vec<String>,
+    pub aliases: BTreeMap<String, String>,
     pub functions: Vec<FunctionDef>,
 }
 
@@ -59,13 +66,21 @@ pub struct Detect {
 #[serde(deny_unknown_fields)]
 pub struct FunctionDef {
     pub names: Vec<String>,
-    /// Arguments naming the relations read; column arguments refer to the first.
+    /// Arguments naming the relations read, by position or name; column
+    /// arguments and `input` refer to the first.
     #[serde(default = "first_argument")]
-    pub tables: Vec<usize>,
+    pub tables: Vec<ArgDef>,
+    /// The table a named table argument reads when it is left out:
+    /// `{bom_table: bom_items}`.
+    #[serde(default)]
+    pub defaults: BTreeMap<String, String>,
+    /// This form applies to calls with these named arguments (a batch form
+    /// with another output); forms without `when` apply otherwise.
+    #[serde(default)]
+    pub when: Vec<String>,
     /// The columns returned; without it, column lineage stops at the call.
     pub output: Option<Vec<OutDef>>,
-    /// Tables the function reads without being told, by name
-    /// (`cold_start_analogs` reads `bom_items`).
+    /// Tables the function reads without being told, by name.
     #[serde(default)]
     pub reads: Vec<String>,
     /// Built by the fixture in CI (false: missing from the builds CI installs).
@@ -73,16 +88,46 @@ pub struct FunctionDef {
     pub ci: bool,
 }
 
-fn first_argument() -> Vec<usize> {
-    vec![0]
+fn first_argument() -> Vec<ArgDef> {
+    vec![ArgDef::Pos(0)]
 }
 
 fn yes() -> bool {
     true
 }
 
-/// One entry of `output`: `input`, `{arg: 1}`, `{as: ds, arg: 2}` or
-/// `{computed: [yhat], from: [3]}`.
+/// An argument by position (`1`) or name (`group_col`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum ArgDef {
+    Pos(usize),
+    Named(String),
+}
+
+impl ArgDef {
+    fn to_ref(&self) -> ArgRef {
+        match self {
+            ArgDef::Pos(i) => ArgRef::Pos(*i),
+            ArgDef::Named(n) => ArgRef::Named(n.to_lowercase()),
+        }
+    }
+}
+
+/// `bom_table.parent_id`: a column of the table an argument names.
+fn column_src(spec: &str) -> Result<Src> {
+    let (table, col) = spec
+        .split_once('.')
+        .with_context(|| format!("`{spec}`: a column is `<table argument>.<column>`"))?;
+    let table = match table.parse::<usize>() {
+        Ok(i) => ArgRef::Pos(i),
+        Err(_) => ArgRef::Named(table.to_lowercase()),
+    };
+    Ok(Src::Column(table, col.to_lowercase()))
+}
+
+/// One entry of `output`: `input`, `{arg: 1}`, `{as: ds, arg: 2}`,
+/// `{as: parent_id, column: header_table.parent_material_id}` or
+/// `{computed: [yhat], from: [3], columns: [bom_table.child_id]}`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 pub enum OutDef {
@@ -93,32 +138,44 @@ pub enum OutDef {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OutSpec {
-    arg: Option<usize>,
+    arg: Option<ArgDef>,
     #[serde(rename = "as")]
     rename: Option<String>,
+    column: Option<String>,
     computed: Option<Vec<String>>,
     #[serde(default)]
-    from: Vec<usize>,
+    from: Vec<ArgDef>,
+    #[serde(default)]
+    columns: Vec<String>,
 }
 
 impl OutDef {
     fn to_out(&self) -> Result<Out> {
+        const SHAPES: &str = "an output is `input`, {arg: A}, {as: NAME, arg: A}, {as: NAME, column: T.C} or {computed: [...], from: [...], columns: [T.C, ...]}";
         match self {
             OutDef::Keyword(k) if k == "input" => Ok(Out::Input),
             OutDef::Keyword(k) => bail!("unknown output `{k}` (expected `input`)"),
-            OutDef::Spec(s) => match (s.arg, &s.rename, &s.computed) {
-                (Some(i), None, None) if s.from.is_empty() => Ok(Out::Arg(i)),
-                (Some(i), Some(to), None) if s.from.is_empty() => {
-                    Ok(Out::Renamed(to.to_lowercase(), i))
+            OutDef::Spec(s) => {
+                let plain = s.from.is_empty() && s.columns.is_empty();
+                match (&s.arg, &s.rename, &s.column, &s.computed) {
+                    (Some(a), None, None, None) if plain => Ok(Out::Arg(a.to_ref())),
+                    (Some(a), Some(to), None, None) if plain => {
+                        Ok(Out::Renamed(to.to_lowercase(), Src::Arg(a.to_ref())))
+                    }
+                    (None, Some(to), Some(c), None) if plain => {
+                        Ok(Out::Renamed(to.to_lowercase(), column_src(c)?))
+                    }
+                    (None, None, None, Some(cols)) => Ok(Out::Computed(
+                        cols.iter().map(|c| c.to_lowercase()).collect(),
+                        s.from
+                            .iter()
+                            .map(|a| Ok(Src::Arg(a.to_ref())))
+                            .chain(s.columns.iter().map(|c| column_src(c)))
+                            .collect::<Result<_>>()?,
+                    )),
+                    _ => bail!(SHAPES),
                 }
-                (None, None, Some(cols)) => Ok(Out::Computed(
-                    cols.iter().map(|c| c.to_lowercase()).collect(),
-                    s.from.clone(),
-                )),
-                _ => bail!(
-                    "an output is `input`, {{arg: N}}, {{as: NAME, arg: N}} or {{computed: [...], from: [...]}}"
-                ),
-            },
+            }
         }
     }
 }
@@ -126,8 +183,20 @@ impl OutDef {
 impl FunctionDef {
     /// One [`TableFunction`] per name.
     pub fn to_functions(&self) -> Result<Vec<TableFunction>> {
-        if self.output.is_none() && self.reads.is_empty() {
-            bail!("{}: give `output`, `reads` or both", self.names.join(", "));
+        if self.output.is_none() && self.reads.is_empty() && self.defaults.is_empty() {
+            bail!(
+                "{}: give `output`, `reads` (or `defaults`) or both",
+                self.names.join(", ")
+            );
+        }
+        let tables: Vec<ArgRef> = self.tables.iter().map(ArgDef::to_ref).collect();
+        for p in self.defaults.keys() {
+            if !tables.contains(&ArgRef::Named(p.to_lowercase())) {
+                bail!(
+                    "{}: default for `{p}`, which isn't in `tables`",
+                    self.names.join(", ")
+                );
+            }
         }
         let output = self
             .output
@@ -140,7 +209,13 @@ impl FunctionDef {
             .iter()
             .map(|n| TableFunction {
                 name: n.to_lowercase(),
-                tables: self.tables.clone(),
+                tables: tables.clone(),
+                defaults: self
+                    .defaults
+                    .iter()
+                    .map(|(p, d)| (p.to_lowercase(), d.to_lowercase()))
+                    .collect(),
+                when: self.when.iter().map(|w| w.to_lowercase()).collect(),
                 output: output.clone(),
                 reads: self.reads.iter().map(|r| r.to_lowercase()).collect(),
             })
@@ -389,7 +464,7 @@ mod tests {
     #[test]
     fn config_lists_packs_and_adds_functions() {
         let settings: Settings = serde_yaml::from_str(
-            "packs: [anofox]\nfunctions:\n  - names: [My_Scores]\n    output: [input, {computed: [score], from: [1]}]",
+            "packs: [anofox_forecast]\nfunctions:\n  - names: [My_Scores]\n    output: [input, {computed: [score], from: [1]}]",
         )
         .unwrap();
         settings.validate().unwrap();
@@ -414,7 +489,7 @@ mod tests {
         .unwrap();
         settings.validate().unwrap();
         let f = resolve(&settings, &env("duckdb", &[]));
-        let analogs = f.get("cold_start_analogs").unwrap();
+        let analogs = &f.get("cold_start_analogs").unwrap()[0];
         assert_eq!(analogs.reads, ["bom_items", "goods_movements"]);
         assert!(analogs.output.is_none() && analogs.tables.is_empty());
         let neither: Settings = serde_yaml::from_str("functions:\n  - names: [f]").unwrap();
@@ -422,7 +497,7 @@ mod tests {
             .validate()
             .unwrap_err()
             .to_string()
-            .contains("give `output`, `reads` or both"));
+            .contains("give `output`, `reads` (or `defaults`) or both"));
     }
 
     #[test]

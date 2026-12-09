@@ -1,0 +1,244 @@
+# Table macros of the anofox_optimize DuckDB extension: what each reads and
+# the columns it returns. Format: docs/TABLE_FUNCTIONS.md.
+#
+# Measured with DuckDB 1.5.6 and the community build;
+# scripts/accuracy-duckdb-ext builds a model per function
+# (tests/fixtures/duckdb_extensions_project/models/registry) and checks them.
+#
+# Each problem has a *_by macro (the solution, one row per item) and an
+# *_objectives_by macro (one row per group, algorithm and metric), both
+# taking `data` (a table name or a '(SELECT ...)' string) and column names
+# as strings. With group_col := 'g', the group column leads the output.
+name: anofox_optimize
+description: anofox_optimize table macros (knapsack, packing, assortment, scheduling, sequencing, transport, lot sizing, portfolio)
+detect:
+  adapter: duckdb
+  extensions: [anofox_optimize]
+# The macros are also registered as anofox_optimize_<problem>_by.
+aliases: {anofox_optimize_: opt_}
+
+functions:
+  # (data, item_col, value_col, weight_col, capacity)
+  - names: [opt_knapsack_by]
+    output:
+      - arg: group_col
+      - computed: [model_id]
+      - {as: item, arg: 1}
+      - {as: value, arg: 2}
+      - {as: weight, arg: 3}
+      - {computed: [selected], from: [2, 3]}
+      - computed: [capacity, guarantee, bound, gap, row_order]
+  - names: [opt_knapsack_objectives_by]
+    output:
+      - arg: group_col
+      - computed: [model_id, metric]
+      - {computed: [value, conf_low, conf_high], from: [2, 3]}
+      - computed: [row_order]
+  # (data, item_col, dim_col, value_col, weight_col, capacity_data)
+  - names: [opt_knapsack_md_by]
+    tables: [0, 5]
+    output:
+      - arg: group_col
+      - computed: [model_id]
+      - {as: item, arg: 1}
+      - {as: dim, arg: 2}
+      - {as: value, arg: 3}
+      - {as: weight, arg: 4}
+      - {computed: [selected], from: [3, 4], columns: [5.capacity]}
+      - {as: capacity, column: 5.capacity}
+      - computed: [guarantee, bound, gap, row_order]
+  - names: [opt_knapsack_md_objectives_by]
+    tables: [0, 5]
+    output:
+      - arg: group_col
+      - computed: [model_id, metric]
+      - {computed: [value, conf_low, conf_high], from: [3, 4], columns: [5.capacity]}
+      - computed: [row_order]
+  # (data, item_col, margin_col, demand_col, substitution_data, shelf)
+  - names: [opt_assortment_by]
+    tables: [0, 4]
+    output:
+      - arg: group_col
+      - computed: [model_id]
+      - {as: item, arg: 1}
+      - {as: margin, arg: 2}
+      - {as: demand, arg: 3}
+      - {computed: [listed], from: [2, 3], columns: [4.value]}
+      - computed: [demand_on_delist, guarantee, bound, gap, row_order]
+  - names: [opt_assortment_objectives_by]
+    tables: [0, 4]
+    output:
+      - arg: group_col
+      - computed: [model_id, metric]
+      - {computed: [value, conf_low, conf_high], from: [2, 3], columns: [4.value]}
+      - computed: [row_order]
+  # (data, unit_col, option_col, value_col, cost_col, budget := ...)
+  - names: [opt_mckp_by]
+    output:
+      - arg: group_col
+      - computed: [model_id]
+      - {as: unit, arg: 1}
+      - {as: option, arg: 2}
+      - {as: value, arg: 3}
+      - {as: cost, arg: 4}
+      - computed: [budget]
+      - {computed: [selected], from: [3, 4]}
+      - computed: [status, violated, guarantee, bound, gap, row_order]
+  - names: [opt_mckp_objectives_by]
+    output:
+      - arg: group_col
+      - computed: [model_id, metric]
+      - {computed: [value, conf_low, conf_high], from: [3, 4]}
+      - computed: [row_order]
+  # (data, item_col, size_col, capacity)
+  - names: [opt_pack_by]
+    output:
+      - arg: group_col
+      - computed: [model_id]
+      - {computed: [bin], from: [2]}
+      - {as: item, arg: 1}
+      - {as: size, arg: 2}
+      - computed: [capacity, guarantee, bound, gap, row_order]
+  - names: [opt_pack_objectives_by]
+    output:
+      - arg: group_col
+      - computed: [model_id, metric]
+      - {computed: [value, conf_low, conf_high], from: [2]}
+      - computed: [row_order]
+  # (data, item_col, dim_col, size_col, capacity_data)
+  - names: [opt_pack_vector_by]
+    tables: [0, 4]
+    output:
+      - arg: group_col
+      - computed: [model_id]
+      - {computed: [bin], from: [3], columns: [4.capacity]}
+      - {as: item, arg: 1}
+      - {as: dim, arg: 2}
+      - {as: size, arg: 3}
+      - {as: capacity, column: 4.capacity}
+      - computed: [guarantee, bound, gap, row_order]
+  - names: [opt_pack_vector_objectives_by]
+    tables: [0, 4]
+    output:
+      - arg: group_col
+      - computed: [model_id, metric]
+      - {computed: [value, conf_low, conf_high], from: [3], columns: [4.capacity]}
+      - computed: [row_order]
+  # (data, item_col, return_col, covariance_data, max_holdings, weight_cap)
+  - names: [opt_portfolio_by]
+    tables: [0, 3]
+    output:
+      - arg: group_col
+      - computed: [model_id]
+      - {as: item, arg: 1}
+      - {as: expected_return, arg: 2}
+      - {computed: [weight], from: [2], columns: [3.value]}
+      - computed: [guarantee, bound, gap, row_order]
+  - names: [opt_portfolio_objectives_by]
+    tables: [0, 3]
+    output:
+      - arg: group_col
+      - computed: [model_id, metric]
+      - {computed: [value, conf_low, conf_high], from: [2], columns: [3.value]}
+      - computed: [row_order]
+  # (data, job_col, processing_col, due_col, priority_col, setup_data)
+  - names: [opt_schedule_by]
+    tables: [0, 5]
+    output:
+      - arg: group_col
+      - computed: [model_id]
+      - {computed: [resource], from: [group_col]}
+      - {as: task, arg: 1}
+      - {computed: [position, start, end], from: [2, 3, 4], columns: [5.value]}
+      - {computed: [setup], columns: [5.value]}
+      - {as: processing, arg: 2}
+      - {as: due, arg: 3}
+      - {as: priority, arg: 4}
+      - {computed: [tardiness, status], from: [2, 3, 4], columns: [5.value]}
+      - computed: [guarantee, bound, gap, row_order]
+  - names: [opt_schedule_objectives_by]
+    tables: [0, 5]
+    output:
+      - arg: group_col
+      - computed: [model_id, metric]
+      - {computed: [value, conf_low, conf_high], from: [2, 3, 4], columns: [5.value]}
+      - computed: [row_order]
+  # (data, item_col, setup_data)
+  - names: [opt_sequence_by]
+    tables: [0, 2]
+    output:
+      - arg: group_col
+      - computed: [model_id]
+      - {computed: [position], columns: [2.value]}
+      - {as: item, arg: 1}
+      - {computed: [setup, cumulative_setup], columns: [2.value]}
+      - computed: [guarantee, bound, gap, row_order]
+  - names: [opt_sequence_objectives_by]
+    tables: [0, 2]
+    output:
+      - arg: group_col
+      - computed: [model_id, metric]
+      - {computed: [value, conf_low, conf_high], columns: [2.value]}
+      - computed: [row_order]
+  # (supply_data: source, qty; demand_data: sink, qty, priority;
+  #  lanes_data: source, sink, unit_cost)
+  - names: [opt_transport_by]
+    tables: [0, 1, 2]
+    output:
+      - computed: [model_id]
+      - {as: source, column: 2.source}
+      - {as: sink, column: 2.sink}
+      - {computed: [flow], columns: [0.qty, 1.qty, 1.priority, 2.unit_cost]}
+      - {as: unit_cost, column: 2.unit_cost}
+      - {computed: [cost], columns: [0.qty, 1.qty, 1.priority, 2.unit_cost]}
+      - {as: supply, column: 0.qty}
+      - {as: demand, column: 1.qty}
+      - {as: priority, column: 1.priority}
+      - {computed: [unmet, fill_rate, shadow_price], columns: [0.qty, 1.qty, 1.priority, 2.unit_cost]}
+      - computed: [status, guarantee, bound, gap, row_order]
+  - names: [opt_transport_objectives_by]
+    tables: [0, 1, 2]
+    output:
+      - computed: [model_id, metric]
+      - {computed: [value, conf_low, conf_high], columns: [0.qty, 1.qty, 1.priority, 2.unit_cost]}
+      - computed: [row_order]
+  # (data, item_col, size_col, priority_col, capacity)
+  - names: [opt_wave_by]
+    output:
+      - arg: group_col
+      - computed: [model_id]
+      - {computed: [wave], from: [2, 3]}
+      - {as: item, arg: 1}
+      - {as: size, arg: 2}
+      - computed: [capacity]
+      - {as: priority, arg: 3}
+      - computed: [guarantee, bound, gap, row_order]
+  - names: [opt_wave_objectives_by]
+    output:
+      - arg: group_col
+      - computed: [model_id, metric]
+      - {computed: [value, conf_low, conf_high], from: [2, 3]}
+      - computed: [row_order]
+  # (demand_data: item, period, qty; items_data: item, holding_cost,
+  #  setup_cost; usage_data: item, resource, time_per_unit; capacity_data:
+  #  resource, period, available; bom_data: parent_material_id,
+  #  child_material_id, quantity_per)
+  - names: [opt_lotsize_by]
+    tables: [0, 1, 2, 3, 4]
+    output:
+      - computed: [model_id]
+      - {as: item, column: 0.item}
+      - {as: period, column: 0.period}
+      - arg: scenario_col
+      - {as: demand, column: 0.qty}
+      - {computed: [dependent_demand], columns: [0.qty, 4.quantity_per]}
+      - computed: [production, setup, inventory, backlog]
+        columns: [0.qty, 1.holding_cost, 1.setup_cost, 2.time_per_unit, 3.available, 4.quantity_per]
+      - computed: [status, violated, guarantee, bound, gap, row_order]
+  - names: [opt_lotsize_objectives_by]
+    tables: [0, 1, 2, 3, 4]
+    output:
+      - computed: [model_id, metric]
+      - computed: [value, conf_low, conf_high]
+        columns: [0.qty, 1.holding_cost, 1.setup_cost, 2.time_per_unit, 3.available, 4.quantity_per]
+      - computed: [row_order]

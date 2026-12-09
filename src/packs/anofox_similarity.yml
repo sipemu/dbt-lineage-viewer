@@ -1,0 +1,162 @@
+# Table functions of the anofox_similarity DuckDB extension: what each reads
+# and the columns it returns. Format: docs/TABLE_FUNCTIONS.md.
+#
+# Measured with DuckDB 1.5.6 and the community build;
+# scripts/accuracy-duckdb-ext builds a model per function
+# (tests/fixtures/duckdb_extensions_project/models/registry) and checks them.
+#
+# These functions read their tables through named arguments with default
+# names (bom_table := 'bom_items'): a call that leaves one out reads the
+# default table, which lint checks like any other table named in the SQL.
+# The input shapes are the extension's: bom_items (parent_id, child_id,
+# quantity), goods_movements (material_id, movement_date, quantity),
+# bom_header (bom_id, parent_material_id), bom_component (bom_id,
+# child_material_id, quantity_per), a materials table (material_id).
+name: anofox_similarity
+description: anofox_similarity table functions (similar materials on BOMs, cold-start analogs, BOM conversion and explosion)
+detect:
+  adapter: duckdb
+  extensions: [anofox_similarity]
+
+functions:
+  # cold_start_analogs(material_id, k, ...)
+  - names: [cold_start_analogs]
+    tables: [bom_table, movements_table]
+    defaults: {bom_table: bom_items, movements_table: goods_movements}
+    output:
+      - {as: material_id, column: bom_table.parent_id}
+      - {computed: [similarity, shared_components, total_components], columns: [bom_table.parent_id, bom_table.child_id]}
+      - computed: [history_months, first_usage, last_usage, movement_weeks]
+        columns: [movements_table.movement_date, movements_table.quantity]
+  # Batch form: cold_start_analogs(k, materials_table := 'new_products')
+  - names: [cold_start_analogs]
+    when: [materials_table]
+    tables: [bom_table, movements_table, materials_table]
+    defaults: {bom_table: bom_items, movements_table: goods_movements}
+    output:
+      - {as: query_id, column: materials_table.material_id}
+      - {as: material_id, column: bom_table.parent_id}
+      - {computed: [similarity, shared_components, total_components], columns: [bom_table.parent_id, bom_table.child_id]}
+      - computed: [history_months, first_usage, last_usage, movement_weeks]
+        columns: [movements_table.movement_date, movements_table.quantity]
+  - names: [find_similar_materials_jaccard]
+    tables: [bom_table]
+    defaults: {bom_table: bom_items}
+    output:
+      - {as: material_id, column: bom_table.parent_id}
+      - {computed: [similarity, shared_components, total_components], columns: [bom_table.parent_id, bom_table.child_id]}
+  - names: [find_similar_materials_jaccard]
+    when: [materials_table]
+    tables: [bom_table, materials_table]
+    defaults: {bom_table: bom_items}
+    output:
+      - {as: query_id, column: materials_table.material_id}
+      - {as: material_id, column: bom_table.parent_id}
+      - {computed: [similarity, shared_components, total_components], columns: [bom_table.parent_id, bom_table.child_id]}
+  - names: [find_similar_materials_wl_kernel]
+    tables: [bom_table]
+    defaults: {bom_table: bom_items}
+    output:
+      - {as: material_id, column: bom_table.parent_id}
+      - {computed: [similarity], columns: [bom_table.parent_id, bom_table.child_id]}
+  - names: [find_similar_materials_wl_kernel]
+    when: [materials_table]
+    tables: [bom_table, materials_table]
+    defaults: {bom_table: bom_items}
+    output:
+      - {as: query_id, column: materials_table.material_id}
+      - {as: material_id, column: bom_table.parent_id}
+      - {computed: [similarity], columns: [bom_table.parent_id, bom_table.child_id]}
+  # infer_predecessors(material_id, ...)
+  - names: [infer_predecessors]
+    tables: [movements_table, bom_table]
+    defaults: {movements_table: goods_movements, bom_table: bom_items}
+    output:
+      - {as: predecessor_id, column: movements_table.material_id}
+      - computed: [confidence, correlation]
+        columns: [movements_table.movement_date, movements_table.quantity]
+      - {computed: [similarity], columns: [bom_table.parent_id, bom_table.child_id]}
+      - computed: [temporal_score, predecessor_first_usage, predecessor_last_usage, successor_start, overlapping_weeks]
+        columns: [movements_table.movement_date, movements_table.quantity]
+  - names: [infer_predecessors]
+    when: [materials_table]
+    tables: [movements_table, bom_table, materials_table]
+    defaults: {movements_table: goods_movements, bom_table: bom_items}
+    output:
+      - {as: query_id, column: materials_table.material_id}
+      - {as: predecessor_id, column: movements_table.material_id}
+      - computed: [confidence, correlation]
+        columns: [movements_table.movement_date, movements_table.quantity]
+      - {computed: [similarity], columns: [bom_table.parent_id, bom_table.child_id]}
+      - computed: [temporal_score, predecessor_first_usage, predecessor_last_usage, successor_start, overlapping_weeks]
+        columns: [movements_table.movement_date, movements_table.quantity]
+
+  # BOM shapes: bom_header + bom_component ↔ bom_items.
+  - names: [bom_to_items]
+    tables: [header_table, component_table]
+    defaults: {header_table: bom_header, component_table: bom_component}
+    output:
+      - {as: parent_id, column: header_table.parent_material_id}
+      - {as: child_id, column: component_table.child_material_id}
+      - {as: quantity, column: component_table.quantity_per}
+  - names: [bom_explosion_1level, bom_explosion_multilevel, bom_where_used]
+    tables: [header_table, component_table]
+    defaults: {header_table: bom_header, component_table: bom_component}
+    output:
+      - {as: parent_material_id, column: header_table.parent_material_id}
+      - {as: child_material_id, column: component_table.child_material_id}
+      - {as: quantity_per, column: component_table.quantity_per}
+  - names: [bom_common_components]
+    tables: [header_table, component_table]
+    defaults: {header_table: bom_header, component_table: bom_component}
+    output:
+      - {as: child_material_id_1, column: component_table.child_material_id}
+      - {as: child_material_id_2, column: component_table.child_material_id}
+  - names: [items_to_materials]
+    tables: [items_table]
+    defaults: {items_table: bom_items}
+    output:
+      - {computed: [material_id, material_number], columns: [items_table.parent_id, items_table.child_id]}
+      - computed: [description, material_type, material_group, procurement_type, base_uom, weight,
+          cost_per_unit, source_system, is_active, created_at, company]
+  - names: [items_to_bom_header]
+    tables: [items_table]
+    defaults: {items_table: bom_items}
+    output:
+      - {computed: [bom_id], columns: [items_table.parent_id]}
+      - computed: [source_system]
+      - {computed: [source_bom_id, parent_material_id], columns: [items_table.parent_id]}
+      - computed: [bom_type, alternative_number, revision, base_quantity, base_uom, valid_from,
+          valid_to, plant_id, is_approved, created_at, company]
+  - names: [items_to_bom_component]
+    tables: [items_table]
+    defaults: {items_table: bom_items}
+    output:
+      - {computed: [component_id], columns: [items_table.parent_id, items_table.child_id]}
+      - {computed: [bom_id], columns: [items_table.parent_id]}
+      - {computed: [line_number], columns: [items_table.parent_id, items_table.child_id]}
+      - {computed: [child_material_id], columns: [items_table.child_id]}
+      - {computed: [quantity_per], columns: [items_table.quantity]}
+      - computed: [quantity_uom, is_fixed_quantity, scrap_percent, effective_from, effective_to,
+          component_type, supply_type, operation_sequence, is_alternative, alternative_group,
+          created_at, company]
+
+  # SAP MARA (+ MAKT) to the materials shape: sap_to_materials('MARA').
+  - names: [sap_to_materials]
+    output:
+      - {computed: [material_id], columns: [0.matnr]}
+      - {as: material_type, column: 0.mtart}
+      - {as: material_group, column: 0.matkl}
+      - computed: [description]
+      - {computed: [created_date], columns: [0.ersda]}
+      - {computed: [client], columns: [0.mandt]}
+  # sap_to_materials_with_desc('MARA', 'MAKT', 'E')
+  - names: [sap_to_materials_with_desc]
+    tables: [0, 1]
+    output:
+      - {computed: [material_id], columns: [0.matnr]}
+      - {as: material_type, column: 0.mtart}
+      - {as: material_group, column: 0.matkl}
+      - {computed: [description], columns: [1.maktx]}
+      - {computed: [created_date], columns: [0.ersda]}
+      - {computed: [client], columns: [0.mandt]}

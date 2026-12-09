@@ -21,6 +21,9 @@ Notable changes per release. Full per-release notes live on the
   only when packs or table-function code change, and weekly.
 - `diff_joindiff`'s output ends with `changed_columns` (current
   anofox_tabular).
+- Column lineage reads `(values ...) t(a, b)`: subquery column aliases
+  rename its columns, and `VALUES` rows give columns (they were none).
+- `lint --no-cache` no longer writes the parse cache.
 
 ### Added
 
@@ -31,6 +34,17 @@ Notable changes per release. Full per-release notes live on the
   written), `lint`, `lineage_gaps` and `table_functions`. New prompt
   `build-model` walks the loop: draft, `check_model`, fix, write, `lint`,
   then `dbt build`.
+- Packs for anofox_similarity (similar materials, cold-start analogs,
+  predecessors, BOM conversion and explosion, SAP materials),
+  anofox_optimize (the `opt_*_by` and `*_objectives_by` macros) and
+  anofox_scenario (#86). One pack per extension, applied only where the
+  profile loads it (`anofox_forecast`, `anofox_statistics`, …).
+- Pack format: arguments by name (`{arg: group_col}`), named table
+  arguments with default tables (`defaults: {bom_table: bom_items}`: a call
+  leaving one out reads it by convention, which `hidden-dependency`
+  checks), call forms with other output (`when: [materials_table]`), fixed
+  input columns (`column: header_table.parent_material_id`) and alias
+  prefixes that map to another (`{anofox_optimize_: opt_}`).
 - Table functions can declare tables they read by convention (`reads:
   [bom_items]`, in a pack or `dbt-lineage.yml`), with `output` optional:
   `hidden-dependency` reports a model calling such a function without a

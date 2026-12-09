@@ -38,7 +38,7 @@ DBT_VERSION="2.0.14"
 # The oldest DuckDB the anofox extensions support (and the newest with builds
 # of all of them in the community repository).
 DUCKDB_VERSION="1.5.6"
-EXTENSIONS=(anofox_forecast anofox_statistics anofox_tabular)
+EXTENSIONS=(anofox_forecast anofox_statistics anofox_tabular anofox_similarity anofox_optimize anofox_scenario)
 
 binary="$ROOT/target/release/dbt-lineage"
 work="$ROOT/.accuracy/duckdb-ext"
@@ -157,10 +157,14 @@ while IFS= read -r message; do
     fail "lint: $message"
 done < <(jq -r '.[]' <<<"$hidden")
 
+# Only the project's tables: extensions may create their own (anofox_similarity
+# keeps material_embeddings and others next to the models).
+own="$(find "$project/models" "$project/seeds" \( -name '*.sql' -o -name '*.csv' \) -exec basename {} \; |
+    sed -E 's/\.(sql|csv)$//' | jq -R . | jq -sc .)"
 models="$(ddb -readonly -json "$db" -c "select table_name,
     list(lower(column_name) order by ordinal_position) as cols
     from information_schema.columns where table_schema = 'main' group by 1 order by 1" |
-    jq -c 'map({(.table_name): .cols}) | add')"
+    jq -c --argjson own "$own" 'map(select(.table_name as $t | $own | index($t))) | map({(.table_name): .cols}) | add')"
 
 if $update; then
     mkdir -p "$(dirname "$EXPECTED")"

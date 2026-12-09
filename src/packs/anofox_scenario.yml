@@ -1,0 +1,26 @@
+# Table functions of the anofox_scenario DuckDB extension that a model may
+# select from. Format: docs/TABLE_FUNCTIONS.md.
+#
+# Measured with DuckDB 1.5.6 and the community build. scenario_diff(scenario,
+# table) returns the scenario's key columns (set when it was created, not in
+# the call) plus change_type, column_name, old_value and new_value, so its
+# output can't be derived from the SQL: it is left out, and models reading it
+# are lineage gaps. Its table argument is still checked by hidden-dependency.
+name: anofox_scenario
+description: anofox_scenario table functions (scenario lists and summaries)
+detect:
+  adapter: duckdb
+  extensions: [anofox_scenario]
+
+functions:
+  - names: [scenario_list]
+    tables: []
+    output:
+      - computed: [scenario_id, name, mode, frozen, parent, created_at, description, merged_at]
+  # scenario_diff_summary(scenario): needs a scenario, which a model can't
+  # create, so the fixture doesn't build it.
+  - names: [scenario_diff_summary]
+    tables: []
+    ci: false
+    output:
+      - computed: [table_name, rows_added, rows_modified, rows_removed]
