@@ -26,6 +26,10 @@ pub enum GapReason {
     /// A table function dbt-lineage doesn't know the output of (a DuckDB
     /// extension's, say): column lineage stops at it.
     TableFunction(String),
+    /// A table function's input table is computed at run time
+    /// (`ts_forecast_by(getvariable('t'), ...)`): neither dbt nor dbt-lineage
+    /// sees which relation it reads.
+    ComputedInput(String),
 }
 
 static DATA_CALL: LazyLock<Regex> = LazyLock::new(|| {
@@ -69,6 +73,11 @@ pub fn gap_reasons(
             scan.unknown_functions
                 .into_iter()
                 .map(|f| GapReason::TableFunction(format!("{f}()"))),
+        );
+        reasons.extend(
+            scan.computed_inputs
+                .into_iter()
+                .map(GapReason::ComputedInput),
         );
     }
     reasons

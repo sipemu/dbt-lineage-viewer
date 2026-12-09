@@ -29,6 +29,13 @@ Notable changes per release. Full per-release notes live on the
   written), `lint`, `lineage_gaps` and `table_functions`. New prompt
   `build-model` walks the loop: draft, `check_model`, fix, write, `lint`,
   then `dbt build`.
+- Table functions can declare tables they read by convention (`reads:
+  [bom_items]`, in a pack or `dbt-lineage.yml`), with `output` optional:
+  `hidden-dependency` reports a model calling such a function without a
+  `ref()` to them (#87).
+- A known table function whose input table is computed at run time
+  (`ts_forecast_by(getvariable('t'), ...)`) makes the model a lineage gap,
+  *input table computed at run time* (#88).
 - `dbt-lineage.yml` can declare a project's own table functions
   (`table_functions: {functions: [...]}`), in the format packs use.
 

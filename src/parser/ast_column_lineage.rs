@@ -954,7 +954,12 @@ impl Binder<'_> {
             .map(|i| i.value.to_lowercase())
             .unwrap_or_default();
         let alias = alias.map(|a| a.name.value.to_lowercase()).unwrap_or(fname);
-        let Some(f) = self.functions.lookup(name) else {
+        // Unknown functions, and known ones whose output isn't: no edges.
+        let Some((f, output)) = self
+            .functions
+            .lookup(name)
+            .and_then(|f| Some((f, f.output.as_ref()?)))
+        else {
             rels.push((alias, Rel::Unknown));
             return;
         };
@@ -979,7 +984,7 @@ impl Binder<'_> {
                 .collect()
         };
         let mut scope = Scope::default();
-        for out in &f.output {
+        for out in output {
             match *out {
                 table_functions::Out::Arg(i) => {
                     for c in cols_of(i) {

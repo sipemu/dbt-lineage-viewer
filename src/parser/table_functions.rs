@@ -40,7 +40,10 @@ pub struct TableFunction {
     /// Arguments naming the relations it reads. Column arguments and
     /// [`Out::Input`] refer to the first.
     pub tables: Vec<usize>,
-    pub output: Vec<Out>,
+    /// The columns it returns; `None`: unknown, column lineage stops here.
+    pub output: Option<Vec<Out>>,
+    /// Tables it reads without being told, by name.
+    pub reads: Vec<String>,
 }
 
 /// The table functions a project uses.
@@ -181,15 +184,21 @@ pub struct Mention {
     pub parts: Vec<String>,
     /// The table function whose argument names it; `None` for `from <name>`.
     pub function: Option<String>,
+    /// Not in the SQL: a table the function reads by convention (`reads`).
+    pub implicit: bool,
 }
 
 /// What [`scan`] finds in a model's SQL.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Scan {
     pub mentions: Vec<Mention>,
-    /// Table functions called that the [`TableFunctions`] don't know and
-    /// that may read a relation: column lineage stops at them.
+    /// Table functions called that the [`TableFunctions`] don't know (or
+    /// whose output they don't), and that may read a relation: column lineage
+    /// stops at them.
     pub unknown_functions: Vec<String>,
+    /// Known table functions whose input table is computed at run time
+    /// (`ts_forecast_by(getvariable('t'), ...)`), as `fn(arg)`.
+    pub computed_inputs: Vec<String>,
 }
 
 const REL_PLACEHOLDER: &str = "__dbtl_rel_";
@@ -204,6 +213,10 @@ struct Scanner<'a> {
 
 impl Scanner<'_> {
     fn mention(&mut self, name: &str, function: Option<&str>) {
+        self.add_mention(name, function, false);
+    }
+
+    fn add_mention(&mut self, name: &str, function: Option<&str>, implicit: bool) {
         let parts = name_parts(name);
         let Some(last) = parts.last() else { return };
         if last.starts_with(REL_PLACEHOLDER) || (parts.len() == 1 && self.ctes.contains(last)) {
@@ -212,6 +225,7 @@ impl Scanner<'_> {
         let m = Mention {
             parts,
             function: function.map(str::to_string),
+            implicit,
         };
         if !self.scan.mentions.contains(&m) {
             self.scan.mentions.push(m);
@@ -242,14 +256,30 @@ impl Scanner<'_> {
         match known {
             // The known functions also take the table as an identifier.
             Some(f) => {
-                for &i in &f.tables {
-                    if let Some(expr @ (Expr::Identifier(_) | Expr::CompoundIdentifier(_))) =
-                        positional(args, i)
-                    {
-                        if let Some(name) = relation_name(expr) {
-                            self.mention(&name, Some(&fname));
+                let (tables, reads, no_output) =
+                    (f.tables.clone(), f.reads.clone(), f.output.is_none());
+                for i in tables {
+                    match positional(args, i) {
+                        Some(expr @ (Expr::Identifier(_) | Expr::CompoundIdentifier(_))) => {
+                            if let Some(name) = relation_name(expr) {
+                                self.mention(&name, Some(&fname));
+                            }
+                        }
+                        Some(Expr::Value(_)) | None => {}
+                        // `getvariable('t')`, `'stg_' || x`: named at run time.
+                        Some(expr) => {
+                            let call = format!("{fname}({expr})");
+                            if !self.scan.computed_inputs.contains(&call) {
+                                self.scan.computed_inputs.push(call);
+                            }
                         }
                     }
+                }
+                for r in reads {
+                    self.add_mention(&r, Some(&fname), true);
+                }
+                if no_output && !self.scan.unknown_functions.contains(&fname) {
+                    self.scan.unknown_functions.push(fname);
                 }
             }
             // `from {{ ref(var('x')) }}`: Jinja, which `gaps` reports itself.
@@ -389,6 +419,37 @@ mod tests {
                 .unwrap()
                 .unknown_functions,
             vec!["cold_start_analogs", "anofox_fcst_ts_forecast_by"]
+        );
+    }
+
+    #[test]
+    fn declared_reads_and_computed_inputs() {
+        let mut f = all();
+        f.extend([TableFunction {
+            name: "cold_start_analogs".into(),
+            tables: vec![],
+            output: None,
+            reads: vec!["bom_items".into()],
+        }]);
+        let s = scan(
+            "select * from cold_start_analogs('CP-45', 5) \
+             join ts_forecast_by(getvariable('t'), m, w, q, 'Naive', 4, '1w', MAP{}) f on true \
+             join query_table('stg_' || 'sales') q on true",
+            &f,
+        )
+        .unwrap();
+        let implicit: Vec<_> = s.mentions.iter().filter(|m| m.implicit).collect();
+        assert_eq!(implicit.len(), 1);
+        assert_eq!(implicit[0].parts, ["bom_items"]);
+        assert_eq!(implicit[0].function.as_deref(), Some("cold_start_analogs"));
+        // Known, but its output isn't: column lineage stops there.
+        assert_eq!(s.unknown_functions, ["cold_start_analogs"]);
+        assert_eq!(
+            s.computed_inputs,
+            [
+                "ts_forecast_by(getvariable('t'))",
+                "query_table('stg_' || 'sales')"
+            ]
         );
     }
 

@@ -430,6 +430,9 @@ fn render_gaps_section(md: &mut String, gaps: &[crate::graph::gaps::LineageGap])
                 GapReason::TableFunction(call) => {
                     format!("columns come from table function `{}`", escape(call))
                 }
+                GapReason::ComputedInput(call) => {
+                    format!("input table computed at run time: `{}`", escape(call))
+                }
             })
             .collect();
         let _ = writeln!(md, "| `{}` | {} |", gap.model, why.join("; "));
