@@ -56,7 +56,7 @@ select * from ts_forecast_by('{{ ref("weekly_sales") }}', material, week, qty, '
 select * from ts_forecast_by('weekly_sales', material, week, qty, 'AutoETS', 13, '1w', MAP{})
 ```
 
-The rule reports a string argument of any table function (`from f('orders')`) that names a model, seed, snapshot or source table, an identifier in the input position of a [known table function](TABLE_FUNCTIONS.md) (`ts_stats_by(orders, ...)`), and a hard-coded table in `from`/`join` (`from main.orders`), when the model has no `ref()`/`source()` to it. CTE names are not relations. It can't see tables a function reads without being told (a function that always reads `bom_items`); list those with `-- depends_on:` too.
+The rule reports a string argument of any table function (`from f('orders')`) that names a model, seed, snapshot or source table, an identifier in the input position of a [known table function](TABLE_FUNCTIONS.md) (`ts_stats_by(orders, ...)`), and a hard-coded table in `from`/`join` (`from main.orders`), when the model has no `ref()`/`source()` to it. CTE names are not relations. Tables a function reads without being told (`cold_start_analogs` reading `bom_items`) are checked once the function declares them with `reads` in `dbt-lineage.yml` ([TABLE_FUNCTIONS.md](TABLE_FUNCTIONS.md#tables-a-function-reads-by-convention)); until then, list them with `-- depends_on:`.
 
 Layers come from the folder (`staging`, `intermediate`, `marts`) or, failing that, the name prefix (`stg_`, `int_`, `fct_`/`dim_`). Models in no recognisable layer are not checked by the layer rules.
 

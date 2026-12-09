@@ -411,6 +411,10 @@ fn model_hidden_dependencies(
             _ => format!("ref('{}')", upstream.label),
         };
         let (how, fix) = match &m.function {
+            Some(f) if m.implicit => (
+                format!("calls {f}(), which reads '{}',", m.parts.join(".")),
+                format!("add `-- depends_on: {{{{ {call} }}}}`"),
+            ),
             Some(f) => (
                 format!("passes '{}' to {f}()", m.parts.join(".")),
                 format!(
@@ -1264,6 +1268,50 @@ mod tests {
             &LintConfig::default(),
         );
         assert_eq!(rules_for(&default, "hidden-dependency").len(), 4);
+    }
+
+    #[test]
+    fn tables_a_function_reads_by_convention() {
+        let tmp = tempfile::tempdir().unwrap();
+        let g = layered(
+            &[
+                ("", "bom_items"),
+                ("", "goods_movements"),
+                ("", "analogs"),
+                ("", "declared"),
+            ],
+            &[],
+            &[("bom_items", "declared"), ("goods_movements", "declared")],
+        );
+        std::fs::create_dir_all(tmp.path().join("models")).unwrap();
+        std::fs::write(
+            tmp.path().join("dbt-lineage.yml"),
+            "table_functions:\n  functions:\n    - names: [cold_start_analogs]\n      tables: []\n      reads: [bom_items, goods_movements]\n",
+        )
+        .unwrap();
+        let sql = "select * from cold_start_analogs('CP-45', 5)";
+        std::fs::write(tmp.path().join("models/analogs.sql"), sql).unwrap();
+        std::fs::write(
+            tmp.path().join("models/declared.sql"),
+            format!("-- depends_on: {{{{ ref('bom_items') }}}}\n{sql}"),
+        )
+        .unwrap();
+        for m in ["bom_items", "goods_movements"] {
+            std::fs::write(tmp.path().join(format!("models/{m}.sql")), "select 1 as id").unwrap();
+        }
+        let findings = hidden_dependency_findings(&g, tmp.path());
+        let got: Vec<(&str, &str)> = findings
+            .iter()
+            .map(|f| (f.label.as_str(), f.message.as_str()))
+            .collect();
+        assert_eq!(got.len(), 2, "{got:#?}");
+        assert!(got.iter().all(|(label, _)| *label == "analogs"));
+        assert!(got[0].1.starts_with(
+            "Model 'analogs' calls cold_start_analogs(), which reads 'bom_items', without ref('bom_items')"
+        ));
+        assert!(got[0]
+            .1
+            .ends_with("add `-- depends_on: {{ ref('bom_items') }}`."));
     }
 
     #[test]
