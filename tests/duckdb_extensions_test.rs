@@ -177,7 +177,7 @@ fn dropping_a_depends_on_is_a_hidden_dependency() {
 }
 
 static CALL: std::sync::LazyLock<regex::Regex> =
-    std::sync::LazyLock::new(|| regex::Regex::new(r"\b([a-z_]+)\s*\(").unwrap());
+    std::sync::LazyLock::new(|| regex::Regex::new(r"\b([a-z_0-9]+)\s*\(").unwrap());
 
 /// Table functions the fixture's models call.
 fn called_functions(dir: &Path, out: &mut std::collections::BTreeSet<String>) {

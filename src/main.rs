@@ -120,7 +120,14 @@ fn run(cli: Cli) -> Result<()> {
                 output,
                 disable,
                 enable,
-            } => run_lint_command(project_dir, manifest.as_ref(), output, disable, enable),
+            } => run_lint_command(
+                project_dir,
+                manifest.as_ref(),
+                output,
+                disable,
+                enable,
+                cli.no_cache,
+            ),
             Command::Macros {
                 project_dir,
                 output,
@@ -718,6 +725,7 @@ fn run_lint_command(
     output: &cli::LintOutputFormat,
     disabled: &[String],
     enabled: &[String],
+    no_cache: bool,
 ) -> Result<()> {
     let project_dir = project_dir
         .canonicalize()
@@ -730,7 +738,11 @@ fn run_lint_command(
         let project = parser::project::DbtProject::load(&project_dir)?;
         let paths = project.resolve_paths(&project_dir);
         let files = parser::discovery::discover_files(&paths)?;
-        graph::builder::build_graph(&project_dir, &files)?
+        if no_cache {
+            graph::builder::build_graph_no_cache(&project_dir, &files)?
+        } else {
+            graph::builder::build_graph(&project_dir, &files)?
+        }
     };
 
     let config = lint_config(&project_dir, disabled, enabled)?;

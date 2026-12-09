@@ -1,0 +1,47 @@
+# Table functions of the anofox_tabular DuckDB extension: what each reads and the
+# columns it returns. Format: docs/TABLE_FUNCTIONS.md.
+#
+# Measured with DuckDB 1.5.6 and the community build;
+# scripts/accuracy-duckdb-ext builds a model per function
+# (tests/fixtures/duckdb_extensions_project/models/registry) and checks them.
+name: anofox_tabular
+description: anofox_tabular table functions (data-quality checks, table diffs)
+detect:
+  adapter: duckdb
+  extensions: [anofox_tabular]
+# The extension also registers its functions under this prefix.
+aliases: {anofox_tab_: ""}
+
+functions:
+  - names: [null_rate]
+    output:
+      - {computed: [status, null_count, total_count, null_rate, threshold, message], from: [1]}
+  - names: [distinct_count]
+    output:
+      - {computed: [status, distinct_count, min_threshold, max_threshold, message], from: [1]}
+  - names: [zscore]
+    output:
+      - computed: [status, mean, stddev, outlier_count, total_count, outlier_rate, threshold, message]
+        from: [1]
+  - names: [iqr]
+    output:
+      - computed: [status, q1, q3, iqr, lower_bound, upper_bound, outlier_count, total_count,
+          multiplier, message]
+        from: [1]
+  - names: [isolation_forest]
+    output:
+      - computed: [status, outlier_count, total_count, avg_value, contamination, n_trees, message]
+        from: [1]
+  - names: [volume]
+    output:
+      - computed: [status, row_count, min_threshold, max_threshold, message]
+  - names: [schema_check]
+    output:
+      - computed: [status, missing_columns, message]
+  # (source_table, target_table, primary_key, ...)
+  - names: [diff_joindiff]
+    tables: [0, 1]
+    output:
+      - computed: [diff_type]
+      - input
+      - computed: [changed_columns]

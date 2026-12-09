@@ -14,7 +14,12 @@ Without a definition, a model reading a table function is listed under *Lineage 
 
 | Pack | Functions | Used when |
 | --- | --- | --- |
-| `anofox` | anofox_forecast, anofox_statistics and anofox_tabular table functions ([src/packs/anofox.yml](../src/packs/anofox.yml)) | a DuckDB target in the project's profile loads one of these extensions |
+| `anofox_forecast` | forecasting, time-series preparation and statistics ([src/packs/anofox_forecast.yml](../src/packs/anofox_forecast.yml)) | a DuckDB target in the project's profile loads the extension |
+| `anofox_statistics` | regression fit-and-predict per group, demand classification ([…/anofox_statistics.yml](../src/packs/anofox_statistics.yml)) | ditto |
+| `anofox_tabular` | data-quality checks, table diffs ([…/anofox_tabular.yml](../src/packs/anofox_tabular.yml)) | ditto |
+| `anofox_similarity` | similar materials on BOMs, cold-start analogs, predecessors, BOM conversion and explosion, SAP materials ([…/anofox_similarity.yml](../src/packs/anofox_similarity.yml)) | ditto |
+| `anofox_optimize` | knapsack, packing, assortment, scheduling, sequencing, transport, lot sizing, portfolio ([…/anofox_optimize.yml](../src/packs/anofox_optimize.yml)) | ditto |
+| `anofox_scenario` | `scenario_list`, `scenario_diff_summary` ([…/anofox_scenario.yml](../src/packs/anofox_scenario.yml)) | ditto |
 | `duckdb` | DuckDB's `query_table` ([src/packs/duckdb.yml](../src/packs/duckdb.yml)) | the project's profile has a DuckDB target |
 
 A pack is used when the project's dbt profile matches it: dbt-lineage reads `profiles.yml` (from `$DBT_PROFILES_DIR`, the project directory, then `~/.dbt`) for the profile `dbt_project.yml` names, and looks at each target's `type` and `extensions` (`- anofox_forecast` or `- {name: anofox_forecast, repo: community}`). A `LOAD` or `INSTALL` of the extension in a `dbt_project.yml` hook counts too.
@@ -23,7 +28,7 @@ To choose the packs yourself, list them in `dbt-lineage.yml` next to `dbt_projec
 
 ```yaml
 table_functions:
-  packs: [anofox]
+  packs: [anofox_forecast]
 ```
 
 The anofox pack is checked in CI against the extensions' community builds: [`scripts/accuracy-duckdb-ext/run.sh`](../scripts/accuracy-duckdb-ext/run.sh) builds a model per function ([`tests/fixtures/duckdb_extensions_project`](../tests/fixtures/duckdb_extensions_project)) on DuckDB 1.5.6, the oldest version the extensions support, and compares the columns DuckDB creates with what dbt-lineage infers, on changes to the pack and weekly. dbt v2's DuckDB driver (1.5.4 as of dbt 2.0.17) is older than that, so the script builds the models with the DuckDB CLI and uses dbt only to parse the project.
@@ -67,7 +72,9 @@ Each entry describes functions with the same shape of output; it needs `output`,
 | Key | Meaning |
 | --- | --- |
 | `names` | function names (any case) |
-| `tables` | positions (from 0) of the arguments naming the relations read; default `[0]`. Column arguments refer to the first |
+| `tables` | the arguments naming the relations read, by position (from 0) or name (`bom_table`); default `[0]`. Column arguments and `input` refer to the first |
+| `defaults` | the table a named table argument reads when it's left out: `{bom_table: bom_items}`. Such a call reads that table by convention, which `lint` checks like a table named in the SQL |
+| `when` | this form applies to calls with these named arguments, for a form with other output columns (`when: [materials_table]` for a batch form) |
 | `output` | the columns returned, in order (below); without it, column lineage stops at the call |
 | `reads` | tables the function reads without being told, by name |
 | `ci` | pack files only: `false` when CI can't build the function (missing from the builds it installs) |
@@ -77,8 +84,9 @@ Each entry describes functions with the same shape of output; it needs `output`,
 | Entry | Columns |
 | --- | --- |
 | `input` | every column of the input relation, unchanged |
-| `{arg: 1}` | the column(s) argument 1 names (`material`, `'material'`, `[a, b]`), under their own names |
+| `{arg: 1}` | the column(s) argument 1 names (`material`, `'material'`, `[a, b]`), under their own names; arguments by name too (`{arg: group_col}`), none when it's left out |
 | `{as: ds, arg: 2}` | a column `ds` holding the column argument 2 names |
-| `{computed: [yhat, yhat_lower], from: [3]}` | new columns computed from the columns arguments 3 names (`from` may be empty) |
+| `{as: parent_id, column: header_table.parent_material_id}` | a column `parent_id` holding a fixed column of the table an argument names (by name or position: `0.matnr`) |
+| `{computed: [yhat, yhat_lower], from: [3], columns: [bom_table.child_id]}` | new columns computed from the columns arguments name (`from`) and fixed input columns (`columns`); both may be empty |
 
-A pack file adds `name`, `description`, `detect: {adapter: duckdb, extensions: [...]}` and `aliases` (prefixes the functions are also registered under, such as `anofox_fcst_`). New packs go in [src/packs/](../src/packs/) and the list in [src/parser/packs.rs](../src/parser/packs.rs).
+A pack file adds `name`, `description`, `detect: {adapter: duckdb, extensions: [...]}` and `aliases`: name prefixes the functions are also registered under, and what they stand for (`{anofox_fcst_: ""}`, `{anofox_optimize_: opt_}`). New packs go in [src/packs/](../src/packs/) and the list in [src/parser/packs.rs](../src/parser/packs.rs).

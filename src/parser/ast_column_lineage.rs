@@ -815,6 +815,14 @@ impl Binder<'_> {
                 l.stars.extend(r.stars);
                 l
             }
+            // `(values (1, 'a'), ...)`: constant columns, named col0, col1, ...
+            // until an alias renames them.
+            SetExpr::Values(v) => Scope {
+                cols: (0..v.rows.first().map_or(0, Vec::len))
+                    .map(|i| (format!("col{i}"), Vec::new(), false))
+                    .collect(),
+                stars: Vec::new(),
+            },
             _ => Scope::default(),
         }
     }
@@ -923,7 +931,13 @@ impl Binder<'_> {
             TableFactor::Derived {
                 subquery, alias, ..
             } => {
-                let scope = self.query(subquery, ctes);
+                let mut scope = self.query(subquery, ctes);
+                // `(...) t(a, b)` renames the outputs by position.
+                for (i, c) in alias.iter().flat_map(|a| &a.columns).enumerate() {
+                    if let Some(col) = scope.cols.get_mut(i) {
+                        col.0 = c.value.to_lowercase();
+                    }
+                }
                 let alias = alias
                     .as_ref()
                     .map(|a| a.name.value.to_lowercase())
@@ -938,8 +952,8 @@ impl Binder<'_> {
     }
 
     /// `from ts_forecast_by('weekly_sales', material, week, qty, ...)`: a
-    /// table function [`table_functions::lookup`] knows yields columns of the
-    /// relation its arguments name; any other is a relation without edges.
+    /// table function the project knows yields columns of the relations its
+    /// arguments name; any other is a relation without edges.
     fn table_function(
         &self,
         name: &sqlparser::ast::ObjectName,
@@ -957,56 +971,70 @@ impl Binder<'_> {
         // Unknown functions, and known ones whose output isn't: no edges.
         let Some((f, output)) = self
             .functions
-            .lookup(name)
+            .lookup(name, args)
             .and_then(|f| Some((f, f.output.as_ref()?)))
         else {
             rels.push((alias, Rel::Unknown));
             return;
         };
-        let input = f
-            .tables
-            .first()
-            .and_then(|&i| table_functions::positional(args, i))
-            .and_then(table_functions::relation_name)
-            .map(|n| self.named_relation(&n, ctes))
-            .unwrap_or(Rel::Unknown);
-        let cols_of = |i: usize| {
-            table_functions::positional(args, i)
+        use table_functions::{ArgRef, Out, Src, TableArg};
+        // The relation a table argument names (or its default).
+        let table = |t: &ArgRef| match f.table_arg(args, t) {
+            TableArg::Given(e) => table_functions::relation_name(e)
+                .map(|n| self.named_relation(&n, ctes))
+                .unwrap_or(Rel::Unknown),
+            TableArg::Default(d) => self.named_relation(d, ctes),
+            TableArg::Absent => Rel::Unknown,
+        };
+        let input = f.tables.first().map(table).unwrap_or(Rel::Unknown);
+        let cols_of = |r: &ArgRef| {
+            table_functions::arg_expr(args, r)
                 .map(table_functions::column_names)
                 .unwrap_or_default()
         };
-        let read = |cols: Vec<String>| -> Vec<Input> {
-            cols.into_iter()
-                .map(|col| Input {
-                    rel: input.clone(),
-                    col,
-                })
-                .collect()
+        let read = |src: &Src| -> Vec<Input> {
+            match src {
+                Src::Arg(r) => cols_of(r)
+                    .into_iter()
+                    .map(|col| Input {
+                        rel: input.clone(),
+                        col,
+                    })
+                    .collect(),
+                Src::Column(t, col) => vec![Input {
+                    rel: table(t),
+                    col: col.clone(),
+                }],
+            }
         };
         let mut scope = Scope::default();
         for out in output {
-            match *out {
-                table_functions::Out::Arg(i) => {
-                    for c in cols_of(i) {
-                        scope.cols.push((c.clone(), read(vec![c]), true));
+            match out {
+                Out::Arg(r) => {
+                    for c in cols_of(r) {
+                        let inputs = vec![Input {
+                            rel: input.clone(),
+                            col: c.clone(),
+                        }];
+                        scope.cols.push((c, inputs, true));
                     }
                 }
-                table_functions::Out::Renamed(ref to, i) => {
-                    scope.cols.push((to.to_string(), read(cols_of(i)), true));
-                }
-                table_functions::Out::Computed(ref names, ref from) => {
-                    let inputs: Vec<String> = from.iter().flat_map(|&i| cols_of(i)).collect();
+                Out::Renamed(to, src) => scope.cols.push((to.clone(), read(src), true)),
+                Out::Computed(names, from) => {
+                    let inputs: Vec<Input> = from.iter().flat_map(&read).collect();
                     for n in names {
-                        scope
-                            .cols
-                            .push((n.to_string(), read(inputs.clone()), false));
+                        scope.cols.push((n.clone(), inputs.clone(), false));
                     }
                 }
                 // Spelled out where known, to keep the output's column order.
-                table_functions::Out::Input => match self.columns(&input, 0) {
+                Out::Input => match self.columns(&input, 0) {
                     Some(cols) => {
                         for c in cols {
-                            scope.cols.push((c.clone(), read(vec![c]), true));
+                            let inputs = vec![Input {
+                                rel: input.clone(),
+                                col: c.clone(),
+                            }];
+                            scope.cols.push((c, inputs, true));
                         }
                     }
                     None => scope.stars.push(input.clone()),
@@ -1910,6 +1938,28 @@ mod tests {
                 e("model.a.y", "s", "Derived"),
                 e("model.a.y", "t", "Derived"),
             ]
+        );
+    }
+
+    #[test]
+    fn values_with_column_aliases_have_columns() {
+        let schema = HashMap::new();
+        let labels = HashMap::new();
+        let relations = Relations {
+            by_name: HashMap::new(),
+            by_ref: labels,
+            sources: HashSet::new(),
+            functions: Default::default(),
+        };
+        let cols =
+            |sql: &str| analyze_model(sql, &relations, &schema, &[], &[]).and_then(|m| m.columns);
+        assert_eq!(
+            cols("select * from (values ('a', 1), ('b', 2)) t(id, n)"),
+            Some(vec!["id".to_string(), "n".to_string()])
+        );
+        assert_eq!(
+            cols("select t.n from (values ('a', 1)) t(id, n)"),
+            Some(vec!["n".to_string()])
         );
     }
 

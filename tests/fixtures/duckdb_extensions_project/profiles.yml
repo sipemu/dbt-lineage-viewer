@@ -13,3 +13,6 @@ ext_pipeline:
         - anofox_forecast
         - anofox_statistics
         - anofox_tabular
+        - anofox_similarity
+        - anofox_optimize
+        - anofox_scenario

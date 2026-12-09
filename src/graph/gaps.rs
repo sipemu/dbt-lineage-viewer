@@ -143,7 +143,7 @@ mod tests {
         ];
         std::fs::write(
             tmp.path().join("dbt-lineage.yml"),
-            "table_functions: {packs: [anofox]}",
+            "table_functions: {packs: [anofox_forecast]}",
         )
         .unwrap();
         let mut g = LineageGraph::new();

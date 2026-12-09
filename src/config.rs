@@ -10,7 +10,7 @@
 //!   hide_sections: [gaps]
 //!   changed_model_checks: [description, tests]
 //! table_functions:            # see crate::parser::packs
-//!   packs: [anofox]
+//!   packs: [anofox_forecast]
 //! ```
 //!
 //! Command-line flags apply on top: `--disable`/`--enable` after the file's

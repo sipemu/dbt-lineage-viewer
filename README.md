@@ -191,9 +191,9 @@ DuckDB extensions such as anofox_forecast take their input table by name
 reports a model that names a table without either (`hidden-dependency`),
 and column lineage follows the table functions it knows to the columns they
 read; others are listed as lineage gaps. The definitions come in packs that
-a project gets only when its dbt profile loads the extensions (the anofox
-pack covers about 50 functions of anofox_forecast, anofox_statistics and
-anofox_tabular), and a project can declare its own functions in
+a project gets only when its dbt profile loads the extension (one pack per
+anofox extension: forecast, statistics, tabular, similarity, optimize,
+scenario, about 120 functions), and a project can declare its own functions in
 `dbt-lineage.yml`: see [`docs/TABLE_FUNCTIONS.md`](docs/TABLE_FUNCTIONS.md).
 [`tests/fixtures/duckdb_extensions_project`](tests/fixtures/duckdb_extensions_project)
 is a pipeline written this way: CI builds it on DuckDB 1.5.6 with the

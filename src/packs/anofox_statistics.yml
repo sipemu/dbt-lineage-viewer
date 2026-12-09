@@ -1,0 +1,57 @@
+# Table functions of the anofox_statistics DuckDB extension: what each reads and the
+# columns it returns. Format: docs/TABLE_FUNCTIONS.md.
+#
+# Measured with DuckDB 1.5.6 and the community build;
+# scripts/accuracy-duckdb-ext builds a model per function
+# (tests/fixtures/duckdb_extensions_project/models/registry) and checks them.
+name: anofox_statistics
+description: anofox_statistics table macros (regression fit and predict per group, demand classification)
+detect:
+  adapter: duckdb
+  extensions: [anofox_statistics]
+
+functions:
+  # (source, group_col, y_col, x_cols, options): the input rows with the
+  # model's prediction.
+  - names:
+      - ols_fit_predict_by
+      - ridge_fit_predict_by
+      - elasticnet_fit_predict_by
+      - huber_fit_predict_by
+      - ransac_fit_predict_by
+      - rls_fit_predict_by
+      - poisson_fit_predict_by
+      - alm_fit_predict_by
+      - bls_fit_predict_by
+    output:
+      - input
+      - {computed: [yhat, yhat_lower, yhat_upper], from: [2, 3]}
+      - computed: [is_training]
+  - names: [theil_sen_fit_predict_by]
+    output:
+      - input
+      - {computed: [yhat, yhat_lower, yhat_upper], from: [2, 3]}
+      - computed: [is_training]
+  - names: [quantile_fit_predict_by, pls_fit_predict_by, isotonic_fit_predict_by]
+    output:
+      - input
+      - {computed: [yhat], from: [2, 3]}
+      - computed: [is_training]
+  # (source, group_col, y_col, x_cols, weight_col, options)
+  - names: [wls_fit_predict_by]
+    output:
+      - input
+      - {computed: [yhat, yhat_lower, yhat_upper], from: [2, 3, 4]}
+      - computed: [is_training]
+  - names: [aid_by]
+    output:
+      - arg: 1
+      - computed: [demand_type, is_intermittent, distribution, mean, variance, zero_proportion,
+          n_observations, has_stockouts, is_new_product, is_obsolete_product, stockout_count,
+          new_product_count, obsolete_product_count, high_outlier_count, low_outlier_count]
+        from: [2]
+  - names: [aid_anomaly_by]
+    output:
+      - arg: 1
+      - arg: 2
+      - {computed: [stockout, new_product, obsolete_product, high_outlier, low_outlier], from: [3]}

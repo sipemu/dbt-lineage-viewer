@@ -1192,7 +1192,7 @@ mod tests {
         // ts_stats_by's input as an identifier needs the pack.
         std::fs::write(
             tmp.path().join("dbt-lineage.yml"),
-            "table_functions: {packs: [anofox]}",
+            "table_functions: {packs: [anofox_forecast]}",
         )
         .unwrap();
         let fc = "select * from ts_forecast_by('weekly_sales', material, week, qty, 'Naive', 4, '1w', MAP{})";

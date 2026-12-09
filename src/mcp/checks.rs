@@ -271,7 +271,8 @@ fn table_functions(root: &Path, args: &Value) -> Result<Value> {
                     functions.packs()
                 )
             })?;
-            Ok(serde_json::to_value(f)?)
+            // One entry per form (a batch form may return other columns).
+            Ok(json!({"name": f[0].name, "forms": f}))
         }
         None => {
             let mut names: Vec<&str> = functions.names().collect();
@@ -358,7 +359,7 @@ mod tests {
             "check_model",
             json!({"model": "demand_forecast", "sql":
                 "select * from ts_forecast_by('weekly_filled', material, week, qty, 'Naive', 4, '1w', MAP{}) \
-                 join {{ ref('nope') }} using (material) join cold_start_analogs('x', 5) on true"}),
+                 join {{ ref('nope') }} using (material) join classify_to_catalogue('items', 'catalogue') on true"}),
         );
         assert_eq!(out["new_model"], false);
         assert_eq!(out["unresolved"], json!(["ref('nope')"]));
@@ -368,7 +369,7 @@ mod tests {
             .contains("passes 'weekly_filled' to ts_forecast_by()"));
         assert_eq!(
             out["gaps"],
-            json!([{"kind": "table_function", "detail": "cold_start_analogs()"}])
+            json!([{"kind": "table_function", "detail": "classify_to_catalogue()"}])
         );
         // Without `sql`, the file on disk.
         let disk = run(&c, "check_model", json!({"model": "demand_forecast"}));
@@ -403,7 +404,18 @@ mod tests {
         let dir = fixture();
         let c = ctx(dir.path());
         let all = run(&c, "table_functions", json!({}));
-        assert_eq!(all["packs"], json!(["anofox", "duckdb"]));
+        assert_eq!(
+            all["packs"],
+            json!([
+                "anofox_forecast",
+                "anofox_statistics",
+                "anofox_tabular",
+                "anofox_similarity",
+                "anofox_optimize",
+                "anofox_scenario",
+                "duckdb"
+            ])
+        );
         assert!(all["functions"]
             .as_array()
             .unwrap()
@@ -414,7 +426,10 @@ mod tests {
             json!({"name": "anofox_fcst_ts_forecast_by"}),
         );
         assert_eq!(f["name"], "ts_forecast_by");
-        assert_eq!(f["output"][2], json!({"renamed": ["ds", 2]}));
+        assert_eq!(
+            f["forms"][0]["output"][2],
+            json!({"renamed": ["ds", {"arg": 2}]})
+        );
         let err = call(&c, "table_functions", &json!({"name": "nope"}))
             .unwrap()
             .unwrap_err();
