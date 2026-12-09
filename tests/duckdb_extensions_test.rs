@@ -1,6 +1,6 @@
 //! A dbt pipeline on DuckDB whose models read their inputs through extension
 //! table functions (tests/fixtures/duckdb_extensions_project). The columns
-//! each model has after `dbt build` are in
+//! each model has when built with the extensions are in
 //! tests/fixtures/duckdb_extensions_expected/columns.json, written by
 //! scripts/accuracy-duckdb-ext/run.sh from a real build.
 

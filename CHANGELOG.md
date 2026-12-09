@@ -14,11 +14,13 @@ Notable changes per release. Full per-release notes live on the
   none). Other projects no longer read `iqr(...)` or `volume(...)` the
   anofox way (#91). See `docs/TABLE_FUNCTIONS.md`.
 - The DuckDB-extension fixture builds a model for every pack function, so CI
-  checks each one's output columns against the extensions' community builds
-  (#85). Four functions those builds don't have (`ts_forecast_ensemble_by`,
-  `ts_forecast_panel_by`, `ts_stationarity_by`, `theil_sen_fit_predict_by`)
-  are marked `ci: false`. The check runs in its own workflow, only when
-  packs or table-function code change, and weekly.
+  checks each one's output columns against the extensions' current community
+  builds (#85), on DuckDB 1.5.6, the oldest version they support. dbt v2's
+  DuckDB driver is 1.5.4 (dbt 2.0.14 to 2.0.17), so the fixture is built with
+  the DuckDB CLI and dbt only parses it. The check runs in its own workflow,
+  only when packs or table-function code change, and weekly.
+- `diff_joindiff`'s output ends with `changed_columns` (current
+  anofox_tabular).
 
 ### Added
 
@@ -42,10 +44,10 @@ Notable changes per release. Full per-release notes live on the
   rendered into the string, an identifier or a CTE.
 - The PR comment's *Lineage may be incomplete* section lists models reading
   a table function dbt-lineage doesn't know.
-- `scripts/accuracy-duckdb-ext/run.sh`: builds a fixture pipeline with dbt v2
-  (the standalone binary) and the community builds of the extensions in CI,
-  without Python, and fails when their output columns or dbt v2's lineage
-  disagree with dbt-lineage.
+- `scripts/accuracy-duckdb-ext/run.sh`: builds a fixture pipeline with the
+  community builds of the extensions in CI, without Python, and fails when
+  their output columns or dbt v2's lineage (`dbt parse`) disagree with
+  dbt-lineage.
 
 ### Fixed
 

@@ -26,7 +26,7 @@ table_functions:
   packs: [anofox]
 ```
 
-The anofox pack is checked in CI against the extensions' community builds: [`scripts/accuracy-duckdb-ext/run.sh`](../scripts/accuracy-duckdb-ext/run.sh) builds a model per function with dbt v2 ([`tests/fixtures/duckdb_extensions_project`](../tests/fixtures/duckdb_extensions_project)) and compares the columns DuckDB creates with what dbt-lineage infers, on changes to the pack and weekly.
+The anofox pack is checked in CI against the extensions' community builds: [`scripts/accuracy-duckdb-ext/run.sh`](../scripts/accuracy-duckdb-ext/run.sh) builds a model per function ([`tests/fixtures/duckdb_extensions_project`](../tests/fixtures/duckdb_extensions_project)) on DuckDB 1.5.6, the oldest version the extensions support, and compares the columns DuckDB creates with what dbt-lineage infers, on changes to the pack and weekly. dbt v2's DuckDB driver (1.5.4 as of dbt 2.0.17) is older than that, so the script builds the models with the DuckDB CLI and uses dbt only to parse the project.
 
 ## Your own functions
 

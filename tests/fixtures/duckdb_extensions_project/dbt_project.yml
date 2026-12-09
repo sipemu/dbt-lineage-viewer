@@ -1,7 +1,7 @@
 # A dbt pipeline on DuckDB that reads its inputs through extension table
 # functions (anofox_forecast, anofox_statistics, anofox_tabular), the way
 # these extensions take a table: by name, as a string or an identifier.
-# scripts/accuracy-duckdb-ext builds it with dbt and checks dbt-lineage's
+# scripts/accuracy-duckdb-ext builds it on DuckDB and checks dbt-lineage's
 # columns against the tables DuckDB creates; tests/duckdb_extensions_test.rs
 # checks lint, gaps and column lineage on it.
 name: ext_pipeline

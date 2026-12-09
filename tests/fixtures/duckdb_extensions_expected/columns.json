@@ -1,10 +1,9 @@
 {
-  "dbt": "2.0.14",
-  "duckdb": "1.5.4",
+  "duckdb": "1.5.6",
   "extensions": {
-    "anofox_forecast": "f44228b",
-    "anofox_statistics": "33a9eca",
-    "anofox_tabular": "6d34a7d"
+    "anofox_forecast": "e7f3138",
+    "anofox_statistics": "748a245",
+    "anofox_tabular": "v2026.12.08"
   },
   "models": {
     "demand_forecast": [
@@ -249,10 +248,10 @@
     "tf_diff_joindiff": [
       "diff_type",
       "material",
-      "week",
-      "qty",
-      "price",
-      "promo"
+      "mean_qty",
+      "sd_qty",
+      "n_gaps",
+      "changed_columns"
     ],
     "tf_distinct_count": [
       "status",
@@ -386,6 +385,17 @@
       "status",
       "missing_columns",
       "message"
+    ],
+    "tf_theil_sen_fit_predict_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo",
+      "yhat",
+      "yhat_lower",
+      "yhat_upper",
+      "is_training"
     ],
     "tf_ts_classify_seasonality_by": [
       "material",
@@ -536,6 +546,15 @@
       "promo",
       "filled_value"
     ],
+    "tf_ts_forecast_ensemble_by": [
+      "material",
+      "forecast_step",
+      "ds",
+      "yhat",
+      "yhat_lower",
+      "yhat_upper",
+      "model_name"
+    ],
     "tf_ts_forecast_exog_by": [
       "id",
       "forecast_step",
@@ -545,12 +564,23 @@
       "yhat_upper",
       "model_name"
     ],
+    "tf_ts_forecast_panel_by": [
+      "material",
+      "forecast_step",
+      "week",
+      "yhat",
+      "model_name"
+    ],
     "tf_ts_mstl_decomposition_by": [
       "material",
       "trend",
       "seasonal",
       "remainder",
       "periods"
+    ],
+    "tf_ts_stationarity_by": [
+      "material",
+      "stationarity"
     ],
     "tf_volume": [
       "status",

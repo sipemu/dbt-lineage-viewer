@@ -1,7 +1,8 @@
 name: Table-function packs
 
-# Builds tests/fixtures/duckdb_extensions_project with dbt v2 and the
-# extensions' community builds (scripts/accuracy-duckdb-ext/run.sh): fails
+# Builds tests/fixtures/duckdb_extensions_project on DuckDB 1.5.6 with the
+# extensions' current community builds (scripts/accuracy-duckdb-ext/run.sh)
+# and parses it with dbt v2: fails
 # when a pack's functions (src/packs/) change their output columns in a new
 # extension release, or dbt-lineage's model lineage or hidden-dependency lint
 # disagrees with the build. Runs only when packs or table-function code
