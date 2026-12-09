@@ -5,9 +5,11 @@ Notable changes per release. Full per-release notes live on the
 
 ## [Unreleased]
 
+## [0.23.0] – 2026-12-09
+
 ### Changed
 
-- Table-function definitions come in packs (`src/packs/anofox.yml`,
+- Table-function definitions come in packs (`src/packs/anofox_*.yml`,
   `src/packs/duckdb.yml`) that apply only to projects using them: detected
   from the dbt profile (a DuckDB target loading the extensions) or hooks, or
   listed in `dbt-lineage.yml` (`table_functions: {packs: [...]}`, `[]` for
