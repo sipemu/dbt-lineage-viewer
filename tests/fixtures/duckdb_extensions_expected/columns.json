@@ -23,6 +23,11 @@
       "qty_forecast",
       "interval_width"
     ],
+    "future_prices": [
+      "material",
+      "week",
+      "price"
+    ],
     "material_outlook": [
       "material",
       "qty_next_4w",
@@ -191,6 +196,389 @@
       "qty",
       "price",
       "promo"
+    ],
+    "tf_aid_anomaly_by": [
+      "material",
+      "week",
+      "stockout",
+      "new_product",
+      "obsolete_product",
+      "high_outlier",
+      "low_outlier"
+    ],
+    "tf_aid_by": [
+      "material",
+      "demand_type",
+      "is_intermittent",
+      "distribution",
+      "mean",
+      "variance",
+      "zero_proportion",
+      "n_observations",
+      "has_stockouts",
+      "is_new_product",
+      "is_obsolete_product",
+      "stockout_count",
+      "new_product_count",
+      "obsolete_product_count",
+      "high_outlier_count",
+      "low_outlier_count"
+    ],
+    "tf_alm_fit_predict_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo",
+      "yhat",
+      "yhat_lower",
+      "yhat_upper",
+      "is_training"
+    ],
+    "tf_bls_fit_predict_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo",
+      "yhat",
+      "yhat_lower",
+      "yhat_upper",
+      "is_training"
+    ],
+    "tf_diff_joindiff": [
+      "diff_type",
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo"
+    ],
+    "tf_distinct_count": [
+      "status",
+      "distinct_count",
+      "min_threshold",
+      "max_threshold",
+      "message"
+    ],
+    "tf_elasticnet_fit_predict_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo",
+      "yhat",
+      "yhat_lower",
+      "yhat_upper",
+      "is_training"
+    ],
+    "tf_huber_fit_predict_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo",
+      "yhat",
+      "yhat_lower",
+      "yhat_upper",
+      "is_training"
+    ],
+    "tf_iqr": [
+      "status",
+      "q1",
+      "q3",
+      "iqr",
+      "lower_bound",
+      "upper_bound",
+      "outlier_count",
+      "total_count",
+      "multiplier",
+      "message"
+    ],
+    "tf_isolation_forest": [
+      "status",
+      "outlier_count",
+      "total_count",
+      "avg_value",
+      "contamination",
+      "n_trees",
+      "message"
+    ],
+    "tf_isotonic_fit_predict_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo",
+      "yhat",
+      "is_training"
+    ],
+    "tf_pls_fit_predict_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo",
+      "yhat",
+      "is_training"
+    ],
+    "tf_poisson_fit_predict_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo",
+      "yhat",
+      "yhat_lower",
+      "yhat_upper",
+      "is_training"
+    ],
+    "tf_quantile_fit_predict_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo",
+      "yhat",
+      "is_training"
+    ],
+    "tf_query_table": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo"
+    ],
+    "tf_ransac_fit_predict_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo",
+      "yhat",
+      "yhat_lower",
+      "yhat_upper",
+      "is_training"
+    ],
+    "tf_ridge_fit_predict_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo",
+      "yhat",
+      "yhat_lower",
+      "yhat_upper",
+      "is_training"
+    ],
+    "tf_rls_fit_predict_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo",
+      "yhat",
+      "yhat_lower",
+      "yhat_upper",
+      "is_training"
+    ],
+    "tf_schema_check": [
+      "status",
+      "missing_columns",
+      "message"
+    ],
+    "tf_ts_classify_seasonality_by": [
+      "material",
+      "timing_classification",
+      "modulation_type",
+      "has_stable_timing",
+      "timing_variability",
+      "seasonal_strength",
+      "is_seasonal",
+      "cycle_strengths",
+      "weak_seasons"
+    ],
+    "tf_ts_cv_folds_by": [
+      "material",
+      "week",
+      "qty",
+      "fold_id",
+      "split"
+    ],
+    "tf_ts_cv_split_by": [
+      "material",
+      "week",
+      "qty",
+      "fold_id",
+      "split"
+    ],
+    "tf_ts_data_quality_by": [
+      "unique_id",
+      "structural_score",
+      "temporal_score",
+      "magnitude_score",
+      "behavioral_score",
+      "overall_score",
+      "n_gaps",
+      "n_missing",
+      "is_constant"
+    ],
+    "tf_ts_detect_changepoints_by": [
+      "material",
+      "week",
+      "is_changepoint",
+      "changepoint_probability"
+    ],
+    "tf_ts_detect_peaks_by": [
+      "material",
+      "peaks",
+      "n_peaks",
+      "inter_peak_distances",
+      "mean_period"
+    ],
+    "tf_ts_detect_periods_by": [
+      "material",
+      "periods",
+      "n_periods",
+      "primary_period",
+      "method"
+    ],
+    "tf_ts_detrend_by": [
+      "material",
+      "trend",
+      "detrended",
+      "method",
+      "coefficients",
+      "rss",
+      "n_params"
+    ],
+    "tf_ts_diff_by": [
+      "material",
+      "week",
+      "diff_value"
+    ],
+    "tf_ts_drop_edge_zeros_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo"
+    ],
+    "tf_ts_drop_gappy_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo"
+    ],
+    "tf_ts_drop_leading_zeros_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo"
+    ],
+    "tf_ts_drop_short_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo"
+    ],
+    "tf_ts_drop_trailing_zeros_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo"
+    ],
+    "tf_ts_drop_zeros_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo"
+    ],
+    "tf_ts_fill_forward_by": [
+      "material",
+      "week",
+      "qty"
+    ],
+    "tf_ts_fill_nulls_backward_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo",
+      "filled_value"
+    ],
+    "tf_ts_fill_nulls_const_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo",
+      "filled_value"
+    ],
+    "tf_ts_fill_nulls_forward_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo",
+      "filled_value"
+    ],
+    "tf_ts_fill_nulls_mean_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo",
+      "filled_value"
+    ],
+    "tf_ts_forecast_exog_by": [
+      "id",
+      "forecast_step",
+      "date",
+      "yhat",
+      "yhat_lower",
+      "yhat_upper",
+      "model_name"
+    ],
+    "tf_ts_mstl_decomposition_by": [
+      "material",
+      "trend",
+      "seasonal",
+      "remainder",
+      "periods"
+    ],
+    "tf_volume": [
+      "status",
+      "row_count",
+      "min_threshold",
+      "max_threshold",
+      "message"
+    ],
+    "tf_wls_fit_predict_by": [
+      "material",
+      "week",
+      "qty",
+      "price",
+      "promo",
+      "yhat",
+      "yhat_lower",
+      "yhat_upper",
+      "is_training"
+    ],
+    "tf_zscore": [
+      "status",
+      "mean",
+      "stddev",
+      "outlier_count",
+      "total_count",
+      "outlier_rate",
+      "threshold",
+      "message"
     ],
     "weekly_filled": [
       "material",

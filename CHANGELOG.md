@@ -5,6 +5,15 @@ Notable changes per release. Full per-release notes live on the
 
 ## [Unreleased]
 
+### Changed
+
+- The DuckDB-extension fixture builds a model for every table function in
+  the registry, so CI checks each one's output columns against the
+  extensions' community builds (#85). Four registry functions those builds
+  don't have (`ts_forecast_ensemble_by`, `ts_forecast_panel_by`,
+  `ts_stationarity_by`, `theil_sen_fit_predict_by`) are listed in
+  `NOT_IN_COMMUNITY_BUILDS`.
+
 ## [0.22.0] – 2026-12-09
 
 ### Added

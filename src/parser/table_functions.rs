@@ -7,8 +7,9 @@
 //!
 //! [`lookup`] knows the output columns of the anofox extensions' table
 //! functions (anofox_forecast, anofox_statistics, anofox_tabular) and DuckDB's
-//! `query_table`, measured with DuckDB 1.5 and the community builds:
-//! scripts/accuracy-duckdb-ext checks them against a dbt build.
+//! `query_table`, measured with DuckDB 1.5: scripts/accuracy-duckdb-ext
+//! builds a model per function with dbt and the community builds and checks
+//! them, except [`NOT_IN_COMMUNITY_BUILDS`].
 //! [`scan`] lists the relations a model names without `ref()` / `source()`.
 
 use std::collections::HashSet;
@@ -496,6 +497,16 @@ pub static REGISTRY: &[TableFunction] = &[
 ];
 
 /// Prefixes the extensions also register their functions under.
+/// Registry functions the community builds don't have (yet): measured against
+/// other builds, so CI can't check them. Every other entry has a model in
+/// tests/fixtures/duckdb_extensions_project that CI builds.
+pub const NOT_IN_COMMUNITY_BUILDS: &[&str] = &[
+    "ts_forecast_ensemble_by",
+    "ts_forecast_panel_by",
+    "ts_stationarity_by",
+    "theil_sen_fit_predict_by",
+];
+
 const ALIAS_PREFIXES: &[&str] = &["anofox_fcst_", "anofox_tab_"];
 
 /// The table function `name` calls (schema-qualified or not, any case).
