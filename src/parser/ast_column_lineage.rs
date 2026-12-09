@@ -71,7 +71,7 @@ pub fn resolve_column_lineage_ast_for(
     let compiled = compiled_sql_in(root);
     let catalog = super::manifest::load_catalog_columns(&root.join("target").join("catalog.json"));
     ColumnLineage {
-        edges: analyze_graph(graph, root, only, compiled.as_ref(), catalog.as_ref()).0,
+        edges: analyze_graph(graph, root, only, compiled.as_ref(), catalog.as_ref(), None).0,
     }
 }
 
@@ -84,8 +84,53 @@ pub fn resolve_column_lineage_ast_with(
     compiled: Option<&CompiledSql>,
 ) -> ColumnLineage {
     ColumnLineage {
-        edges: analyze_graph(graph, root, only, compiled, None).0,
+        edges: analyze_graph(graph, root, only, compiled, None, None).0,
     }
+}
+
+/// Column lineage of one model whose SQL is a draft, not (yet) the file on
+/// disk: its output columns (`None` when a `*` can't be expanded) and the
+/// upstream columns each reads. The model's node must be in `graph`, with
+/// its refs as incoming edges.
+pub struct DraftLineage {
+    pub columns: Option<Vec<String>>,
+    pub edges: Vec<ColumnEdge>,
+}
+
+pub fn draft_column_lineage(
+    graph: &LineageGraph,
+    root: &std::path::Path,
+    node: NodeIndex,
+    sql: &str,
+) -> DraftLineage {
+    let catalog = super::manifest::load_catalog_columns(&root.join("target").join("catalog.json"));
+    let mut draft = Draft {
+        node_id: graph[node].unique_id.clone(),
+        sql: sql.to_string(),
+        columns: None,
+    };
+    let only = HashSet::from([node]);
+    let edges = analyze_graph(
+        graph,
+        root,
+        Some(&only),
+        compiled_sql_in(root).as_ref(),
+        catalog.as_ref(),
+        Some(&mut draft),
+    )
+    .0;
+    DraftLineage {
+        columns: draft.columns,
+        edges,
+    }
+}
+
+/// A model analyzed from given SQL instead of its file.
+struct Draft {
+    node_id: String,
+    sql: String,
+    /// Its output columns, once analyzed.
+    columns: Option<Vec<String>>,
 }
 
 /// Compiled SQL from `root/target/manifest.json`, when it has any.
@@ -106,7 +151,7 @@ pub fn model_output_columns(
         .filter(|n| matches!(n.node_type, NodeType::Model | NodeType::Snapshot))
         .map(|n| n.unique_id.as_str())
         .collect();
-    analyze_graph(graph, root, Some(&HashSet::new()), compiled, None)
+    analyze_graph(graph, root, Some(&HashSet::new()), compiled, None, None)
         .1
         .into_iter()
         .filter(|(id, _)| models.contains(id.as_str()))
@@ -121,6 +166,7 @@ fn analyze_graph(
     only: Option<&HashSet<NodeIndex>>,
     compiled: Option<&CompiledSql>,
     catalog: Option<&HashMap<String, Vec<String>>>,
+    mut draft: Option<&mut Draft>,
 ) -> (Vec<ColumnEdge>, HashMap<String, Vec<String>>) {
     let mut relations = Relations::new(graph);
     relations.functions = super::packs::for_project(root);
@@ -148,12 +194,16 @@ fn analyze_graph(
         if !matches!(node.node_type, NodeType::Model | NodeType::Snapshot) {
             continue;
         }
-        let Some(sql) = node
-            .file_path
-            .as_ref()
-            .filter(|p| p.extension().is_some_and(|e| e == "sql"))
-            .and_then(|p| std::fs::read_to_string(root.join(p)).ok())
-        else {
+        let is_draft = draft.as_ref().is_some_and(|d| d.node_id == node.unique_id);
+        let sql = if is_draft {
+            draft.as_ref().map(|d| d.sql.clone())
+        } else {
+            node.file_path
+                .as_ref()
+                .filter(|p| p.extension().is_some_and(|e| e == "sql"))
+                .and_then(|p| std::fs::read_to_string(root.join(p)).ok())
+        };
+        let Some(sql) = sql else {
             continue;
         };
         let parents: Vec<String> = graph
@@ -161,7 +211,11 @@ fn analyze_graph(
             .map(|p| graph[p].unique_id.clone())
             .collect();
         let declared = schema.get(&node.unique_id).cloned().unwrap_or_default();
-        let model = match compiled.and_then(|c| c.sql.get(&node.unique_id).map(|sql| (c, sql))) {
+        // dbt compiled the file, not the draft.
+        let compiled_sql = compiled
+            .filter(|_| !is_draft)
+            .and_then(|c| c.sql.get(&node.unique_id).map(|sql| (c, sql)));
+        let model = match compiled_sql {
             Some((c, compiled_sql)) => {
                 analyze_compiled(compiled_sql, &c.relations, &relations, &schema, &declared)
                     .or_else(|| analyze_model(&sql, &relations, &schema, &parents, &declared))
@@ -201,6 +255,11 @@ fn analyze_graph(
         };
         if let Some(cols) = &model.columns {
             schema.insert(node.unique_id.clone(), cols.clone());
+        }
+        if is_draft {
+            if let Some(d) = draft.as_deref_mut() {
+                d.columns = model.columns.clone();
+            }
         }
         if only.is_none_or(|set| set.contains(&idx)) {
             edges.extend(

@@ -128,6 +128,9 @@ pub fn registry() -> Vec<ToolSpec> {
             }),
         },
     ]
+    .into_iter()
+    .chain(super::checks::specs())
+    .collect()
 }
 
 /// Project name from `dbt_project.yml`, if readable.
@@ -149,7 +152,8 @@ pub fn call_tool(ctx: &McpContext, name: &str, args: &Value) -> Result<Value> {
         "column_downstream" => tool_column_downstream(ctx, args),
         "lineage_bundle" => tool_lineage_bundle(ctx, args),
         "propose_test" => tool_propose_test(ctx, args),
-        _ => Err(anyhow!("unknown tool: {}", name)),
+        _ => super::checks::call(ctx, name, args)
+            .unwrap_or_else(|| Err(anyhow!("unknown tool: {}", name))),
     }
 }
 

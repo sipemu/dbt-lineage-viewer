@@ -60,9 +60,9 @@
 ### MCP server (AI-agent integration)
 
 - **`dbt-lineage mcp`** — stdio Model Context Protocol server. See [`docs/MCP.md`](docs/MCP.md) for setup and cookbook.
-- **10 tools**: `summary`, `search_models`, `lineage`, `impact`, `get_model_details`, `read_model_sql`, `column_upstream`, `column_downstream`, `lineage_bundle`, `propose_test`
+- **14 tools**: `summary`, `search_models`, `lineage`, `impact`, `get_model_details`, `read_model_sql`, `column_upstream`, `column_downstream`, `lineage_bundle`, `propose_test`, and for writing models: `check_model` (columns, refs, hidden dependencies and gaps of a draft before it's written), `lint`, `lineage_gaps`, `table_functions`
 - **Resources**: model SQL, focused lineage diagrams, source/exposure metadata, always-fresh summary
-- **Prompts**: `review-impact`, `propose-tests`, `explain-column`, `find-bottleneck`, `document-model`, `onboard-project`
+- **Prompts**: `review-impact`, `propose-tests`, `explain-column`, `find-bottleneck`, `document-model`, `onboard-project`, `build-model`
 
 ### Output
 

@@ -22,6 +22,13 @@ Notable changes per release. Full per-release notes live on the
 
 ### Added
 
+- MCP tools for writing and checking models (#89), reading the project from
+  disk on every call so an agent sees its own edits: `check_model` (a model's
+  columns and the upstream columns each reads, refs to nothing, tables read
+  without `ref()` and lineage gaps; with `sql`, for a draft before it is
+  written), `lint`, `lineage_gaps` and `table_functions`. New prompt
+  `build-model` walks the loop: draft, `check_model`, fix, write, `lint`,
+  then `dbt build`.
 - `dbt-lineage.yml` can declare a project's own table functions
   (`table_functions: {functions: [...]}`), in the format packs use.
 
