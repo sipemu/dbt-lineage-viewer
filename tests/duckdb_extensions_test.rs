@@ -175,3 +175,40 @@ fn dropping_a_depends_on_is_a_hidden_dependency() {
         .1
         .contains("passes 'stg_sales' to ts_stats_by() without ref('stg_sales')"));
 }
+
+static CALL: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"\b([a-z_]+)\s*\(").unwrap());
+
+/// Table functions the fixture's models call.
+fn called_functions(dir: &Path, out: &mut std::collections::BTreeSet<String>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            called_functions(&path, out);
+        } else if path.extension().is_some_and(|e| e == "sql") {
+            let sql = std::fs::read_to_string(&path).unwrap();
+            out.extend(CALL.captures_iter(&sql).map(|c| c[1].to_string()));
+        }
+    }
+}
+
+#[test]
+fn every_registry_function_is_built() {
+    use dbt_lineage::parser::table_functions::{NOT_IN_COMMUNITY_BUILDS, REGISTRY};
+    let mut called = std::collections::BTreeSet::new();
+    called_functions(&fixture().join("models"), &mut called);
+    let unbuilt: Vec<&str> = REGISTRY
+        .iter()
+        .map(|f| f.name)
+        .filter(|n| !called.contains(*n) && !NOT_IN_COMMUNITY_BUILDS.contains(n))
+        .collect();
+    assert!(
+        unbuilt.is_empty(),
+        "add a model calling each to tests/fixtures/duckdb_extensions_project/models/registry: {unbuilt:?}"
+    );
+    let exempt_but_called: Vec<&&str> = NOT_IN_COMMUNITY_BUILDS
+        .iter()
+        .filter(|n| called.contains(**n))
+        .collect();
+    assert!(exempt_but_called.is_empty(), "{exempt_but_called:?}");
+}
