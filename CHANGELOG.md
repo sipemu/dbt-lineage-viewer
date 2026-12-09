@@ -5,6 +5,32 @@ Notable changes per release. Full per-release notes live on the
 
 ## [Unreleased]
 
+### Added
+
+- Lint rule `hidden-dependency` (on by default, warning): a model that names
+  a model, seed, snapshot or source without `ref()`/`source()`, so dbt may
+  build it before its input. Catches the way DuckDB extensions take a table
+  (`ts_forecast_by('weekly_sales', ...)`, `ts_stats_by(weekly_sales, ...)`)
+  when the `-- depends_on:` comment is missing, and hard-coded tables in
+  `from`.
+- Column lineage through table functions: the anofox DuckDB extensions'
+  (`ts_forecast_by`, `ts_fill_gaps_by`, `ts_stats_by`, `*_fit_predict_by`,
+  `null_rate`, … about 50, with their `anofox_fcst_`/`anofox_tab_` aliases)
+  and DuckDB's `query_table`, with the input named by a string, a ref
+  rendered into the string, an identifier or a CTE.
+- The PR comment's *Lineage may be incomplete* section lists models reading
+  a table function dbt-lineage doesn't know.
+- `scripts/accuracy-duckdb-ext/run.sh`: builds a fixture pipeline with dbt v2
+  (the standalone binary) and the community builds of the extensions in CI,
+  without Python, and fails when their output columns or dbt v2's lineage
+  disagree with dbt-lineage.
+
+### Fixed
+
+- Column lineage labels a column computed in a CTE or subquery `derived`
+  downstream, where it said `aliased` or `direct` (`with c as (select
+  count(id) as n ...) select n from c`). The edges are unchanged.
+
 ## [0.21.0] – 2026-12-06
 
 ### Changed (breaking)

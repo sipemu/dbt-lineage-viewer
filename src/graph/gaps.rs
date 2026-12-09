@@ -22,6 +22,9 @@ pub enum GapReason {
     /// `run_query()`, …), e.g. a pivot with a column per value: columns it
     /// writes from query results are unknown without dbt.
     DataDependent(String),
+    /// A table function dbt-lineage doesn't know the output of (a DuckDB
+    /// extension's, say): column lineage stops at it.
+    TableFunction(String),
 }
 
 static DATA_CALL: LazyLock<Regex> = LazyLock::new(|| {
@@ -73,6 +76,13 @@ pub fn lineage_gaps(
             if let Some(call) = data_dependent_call(&sql) {
                 reasons.push(GapReason::DataDependent(call));
             }
+            if let Some(scan) = crate::parser::table_functions::scan(&sql) {
+                reasons.extend(
+                    scan.unknown_functions
+                        .into_iter()
+                        .map(|f| GapReason::TableFunction(format!("{f}()"))),
+                );
+            }
             (!reasons.is_empty()).then(|| LineageGap {
                 model: node.label.clone(),
                 reasons,
@@ -102,6 +112,14 @@ mod tests {
                 "pivot.sql",
                 "{# run_query() in a comment #}{% set vals = dbt_utils.get_column_values(ref('a'), 'k') %}select {% for v in vals %}{{ v }},{% endfor %} id from {{ ref('a') }}",
             ),
+            (
+                "forecast.sql",
+                "select * from ts_forecast_by('{{ ref(\"a\") }}', id, d, v, 'Naive', 4, '1d', MAP{})",
+            ),
+            (
+                "analogs.sql",
+                "-- depends_on: {{ ref('a') }}\nselect * from cold_start_analogs('CP-45', 5, min_history_months := 6) join range(3) r on true",
+            ),
         ];
         let mut g = LineageGraph::new();
         let mut idx = Vec::new();
@@ -122,6 +140,10 @@ mod tests {
         assert_eq!(
             gaps,
             vec![
+                LineageGap {
+                    model: "analogs".into(),
+                    reasons: vec![GapReason::TableFunction("cold_start_analogs()".into())],
+                },
                 LineageGap {
                     model: "dynamic".into(),
                     reasons: vec![GapReason::DynamicRef("ref(var('orders'))".into())],

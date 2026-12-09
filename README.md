@@ -44,7 +44,7 @@
 - **`diff --base <ref>`** — compares lineage between git refs, showing added / removed / modified nodes and edges
 - **`plan --base <ref>`** — emits a dbt selector for the minimal rebuild set; pipes into `dbt run -s "$(…)"`
 - **`coverage`** — tests-per-model (data tests, dbt 1.8+ `data_tests:` and unit tests) + per-column map; text, JSON, or SARIF (PR annotations)
-- **`lint`** — flags unused sources, undefined refs, dead-end models, missing descriptions, circular refs, private and deprecated refs; opt-in modeling rules (sources outside staging, staging on staging, fan-out, naming, public models without contract). Configure it in `dbt-lineage.yml`, exempt single nodes via `meta`; see [`docs/LINT.md`](docs/LINT.md)
+- **`lint`** — flags unused sources, undefined refs, dead-end models, missing descriptions, circular refs, private and deprecated refs, tables read by name without `ref()` (as DuckDB extensions take them); opt-in modeling rules (sources outside staging, staging on staging, fan-out, naming, public models without contract). Configure it in `dbt-lineage.yml`, exempt single nodes via `meta`; see [`docs/LINT.md`](docs/LINT.md)
 - **`site`** — static lineage site (search, per-node pages with lineage diagram, column-level lineage, SQL) for GitHub/GitLab Pages
 - **`docs`** — generates per-model Markdown with description, upstream / downstream, columns, embedded Mermaid lineage
 - **`perf`** — joins `run_results.json` with the DAG: slowest models, critical paths
@@ -54,6 +54,7 @@
 ### Column-level lineage
 
 - AST-backed analyzer via [`sqlparser`](https://crates.io/crates/sqlparser) (0.6.0+) handles aliases, JOINs, aggregations, and CTEs with proper transformation classification (`Direct`, `Aliased`, `Derived`)
+- Through table functions that read a table named in their arguments: the anofox DuckDB extensions' forecasting, statistics and data-quality functions (`select * from ts_forecast_by('{{ ref("sales") }}', material, week, qty, ...)`) and DuckDB's `query_table`; see [DuckDB extensions](#duckdb-extensions)
 - Regex-based analyzer remains as a fallback for dialect-specific syntax sqlparser can't yet parse
 
 ### MCP server (AI-agent integration)
@@ -181,6 +182,20 @@ impact path and why (a `ref()` with computed arguments, or columns written by
 a loop or macro), so a short impact list isn't mistaken for a complete one.
 The list is collapsed under its count; `--hide-sections gaps` (action input
 `hide-sections: gaps`) leaves it out.
+
+### DuckDB extensions
+
+DuckDB extensions such as anofox_forecast take their input table by name
+(`ts_forecast_by('weekly_sales', ...)`), which dbt only sees through a
+`ref()` rendered into the string or a `-- depends_on:` comment. `lint`
+reports a model that names a table without either (`hidden-dependency`),
+and column lineage follows about 50 of the anofox extensions' table
+functions to the columns they read; others are listed as lineage gaps.
+[`tests/fixtures/duckdb_extensions_project`](tests/fixtures/duckdb_extensions_project)
+is a pipeline written this way: CI builds it with dbt v2 and the
+extensions' community builds
+([`scripts/accuracy-duckdb-ext`](scripts/accuracy-duckdb-ext/run.sh)) and
+checks the columns dbt-lineage infers against the tables DuckDB creates.
 
 ## Compared with dbt's own tools
 

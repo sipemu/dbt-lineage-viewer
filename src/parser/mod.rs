@@ -13,5 +13,6 @@ pub mod project;
 pub mod python;
 pub mod render;
 pub mod sql;
+pub mod table_functions;
 #[allow(dead_code)]
 pub mod yaml_schema;

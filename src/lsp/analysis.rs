@@ -124,6 +124,7 @@ impl Analysis {
             .unwrap_or_default();
         let lint = crate::graph::lint::lint_with_yaml(
             &graph,
+            &project_dir,
             &crate::graph::governance::load_governance(&project_dir),
             &crate::graph::governance::load_lint_ignores(&project_dir),
             &config,

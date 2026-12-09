@@ -64,7 +64,8 @@ inputs:
       Comma-separated lint rules to turn off in the report and the lint SARIF
       (e.g. `dead-end-model,missing-description`). Rules: unused-source,
       undefined-source, dead-end-model, missing-description,
-      model-without-source, circular-ref, private-ref.
+      model-without-source, circular-ref, private-ref, deprecated-ref,
+      hidden-dependency.
     required: false
     default: ""
   hide-sections:

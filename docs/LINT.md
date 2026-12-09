@@ -22,6 +22,7 @@ On by default:
 | `private-ref` | error | a ref to an `access: private` model from outside its `group` (dbt rejects these) |
 | `unused-source` | warning | a source table no model reads |
 | `model-without-source` | warning | a model whose upstream is all unresolved |
+| `hidden-dependency` | warning | a model that names a model, seed, snapshot or source without `ref()`/`source()` (see below) |
 | `deprecated-ref` | warning / info | a ref to a model (or model version) past its `deprecation_date`; info while the date is still ahead |
 | `dead-end-model` | info | a model nothing depends on (no model, test or exposure) |
 | `missing-description` | info | a model or source without a description |
@@ -38,6 +39,24 @@ Opt-in modeling rules, in the spirit of [dbt-project-evaluator](https://github.c
 | `rejoined-upstream` | info | a model used only by one child that also reads the model's parent: B in A → B → C with A → C |
 | `model-fanout` | info | a model with more than `max_fanout` (default 3) direct child models |
 | `naming-convention` | info | a model in a layer folder without the layer's prefix (`staging/` → `stg_`, `intermediate/` → `int_`) |
+
+### `hidden-dependency`
+
+dbt orders a build by `ref()` and `source()`. A model that reads a table by its name is invisible to that order: dbt may build it before its input, and `state:modified+` won't rebuild it after the input changes. This is how DuckDB extensions take their input, as a string or an identifier:
+
+```sql
+-- Hidden: dbt doesn't know demand_forecast reads weekly_sales.
+select * from ts_forecast_by('weekly_sales', material, week, qty, 'AutoETS', 13, '1w', MAP{})
+
+-- Either render the ref into the string ...
+select * from ts_forecast_by('{{ ref("weekly_sales") }}', material, week, qty, 'AutoETS', 13, '1w', MAP{})
+
+-- ... or declare it in a comment, which dbt also reads.
+-- depends_on: {{ ref('weekly_sales') }}
+select * from ts_forecast_by('weekly_sales', material, week, qty, 'AutoETS', 13, '1w', MAP{})
+```
+
+The rule reports a string argument of any table function (`from f('orders')`) that names a model, seed, snapshot or source table, an identifier in the input position of a [known table function](../src/parser/table_functions.rs) (`ts_stats_by(orders, ...)`), and a hard-coded table in `from`/`join` (`from main.orders`), when the model has no `ref()`/`source()` to it. CTE names are not relations. It can't see tables a function reads without being told (a function that always reads `bom_items`); list those with `-- depends_on:` too.
 
 Layers come from the folder (`staging`, `intermediate`, `marts`) or, failing that, the name prefix (`stg_`, `int_`, `fct_`/`dim_`). Models in no recognisable layer are not checked by the layer rules.
 

@@ -1,6 +1,7 @@
 use serde::Serialize;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use petgraph::stable_graph::NodeIndex;
 use petgraph::visit::{EdgeRef, IntoEdgeReferences};
@@ -92,6 +93,11 @@ pub const RULES: &[Rule] = &[
         name: "deprecated-ref",
         default_on: true,
         summary: "ref to a model past (or nearing) its deprecation_date",
+    },
+    Rule {
+        name: "hidden-dependency",
+        default_on: true,
+        summary: "model reads a model, seed or source by name, without ref()/source()",
     },
     Rule {
         name: "source-outside-staging",
@@ -236,15 +242,22 @@ pub fn lint(graph: &LineageGraph, config: &LintConfig) -> LintReport {
     report
 }
 
-/// [`lint`] plus the rules that need schema YAML (governance, deprecation),
-/// minus findings a node's `meta: {dbt_lineage: {ignore: [...]}}` turns off.
+/// [`lint`] plus the rules that need schema YAML (governance, deprecation)
+/// or the models' SQL (read relative to `root`), minus findings a node's
+/// `meta: {dbt_lineage: {ignore: [...]}}` turns off.
 pub fn lint_with_yaml(
     graph: &LineageGraph,
+    root: &Path,
     gov: &Governance,
     ignores: &BTreeMap<String, Vec<String>>,
     config: &LintConfig,
 ) -> LintReport {
     let mut report = lint(graph, config);
+    if config.is_on("hidden-dependency") {
+        report
+            .findings
+            .extend(hidden_dependency_findings(graph, root));
+    }
     if config.is_on("private-ref") {
         report
             .findings
@@ -291,6 +304,109 @@ pub fn lint_with_yaml(
         .findings
         .sort_by(|a, b| a.rule.cmp(b.rule).then(a.label.cmp(&b.label)));
     report
+}
+
+/// Models that name a model, seed, snapshot or source in their SQL without
+/// `ref()` / `source()`, so dbt doesn't know they depend on it: as a table
+/// function's argument (`ts_forecast_by('weekly_sales', ...)`, the way DuckDB
+/// extensions take a table) or as a hard-coded table (`from main.orders`).
+/// dbt may build the model before that input, or not rebuild it after.
+pub fn hidden_dependency_findings(graph: &LineageGraph, root: &Path) -> Vec<LintFinding> {
+    // Name as written → node: ref names, `<source>.<table>` and `<table>`.
+    let mut by_name: BTreeMap<String, NodeIndex> = BTreeMap::new();
+    for idx in graph.node_indices() {
+        let n = &graph[idx];
+        match n.node_type {
+            NodeType::Model | NodeType::Seed | NodeType::Snapshot => {
+                by_name.entry(n.label.to_lowercase()).or_insert(idx);
+            }
+            _ => {}
+        }
+    }
+    for idx in graph.node_indices() {
+        let n = &graph[idx];
+        if n.node_type == NodeType::Source {
+            by_name.insert(n.label.to_lowercase(), idx);
+            if let Some((_, table)) = n.label.rsplit_once('.') {
+                by_name.entry(table.to_lowercase()).or_insert(idx);
+            }
+        }
+    }
+    // Parsing every model's SQL dominates; do it in parallel.
+    use rayon::prelude::*;
+    let models: Vec<(NodeIndex, &Path)> = graph
+        .node_indices()
+        .filter_map(|idx| {
+            let node = &graph[idx];
+            if !matches!(node.node_type, NodeType::Model | NodeType::Snapshot) || node.is_package()
+            {
+                return None;
+            }
+            let path = node.file_path.as_deref()?;
+            path.extension()
+                .is_some_and(|e| e == "sql")
+                .then_some((idx, path))
+        })
+        .collect();
+    let scans: Vec<(NodeIndex, crate::parser::table_functions::Scan)> = models
+        .into_par_iter()
+        .filter_map(|(idx, path)| {
+            let sql = std::fs::read_to_string(root.join(path)).ok()?;
+            Some((idx, crate::parser::table_functions::scan(&sql)?))
+        })
+        .collect();
+    let mut out = Vec::new();
+    for (idx, scan) in scans {
+        let node = &graph[idx];
+        let mut reported = BTreeSet::new();
+        for m in &scan.mentions {
+            let last = m.parts.last().map(String::as_str).unwrap_or_default();
+            let qualified = (m.parts.len() >= 2).then(|| m.parts[m.parts.len() - 2..].join("."));
+            let Some(&up) = qualified
+                .and_then(|q| by_name.get(&q))
+                .or_else(|| by_name.get(last))
+            else {
+                continue;
+            };
+            if up == idx || graph.contains_edge(up, idx) || !reported.insert(up) {
+                continue;
+            }
+            let upstream = &graph[up];
+            let call = match upstream.node_type {
+                NodeType::Source => match upstream.label.split_once('.') {
+                    Some((s, t)) => format!("source('{s}', '{t}')"),
+                    None => format!("source(..., '{}')", upstream.label),
+                },
+                _ => format!("ref('{}')", upstream.label),
+            };
+            let (how, fix) = match &m.function {
+                Some(f) => (
+                    format!("passes '{}' to {f}()", m.parts.join(".")),
+                    format!(
+                        "write '{{{{ {} }}}}' in its place, or add `-- depends_on: {{{{ {call} }}}}`",
+                        call.replace('\'', "\"")
+                    ),
+                ),
+                None => (
+                    format!("selects from '{}'", m.parts.join(".")),
+                    format!("use {{{{ {call} }}}}"),
+                ),
+            };
+            out.push(finding(
+                "hidden-dependency",
+                LintSeverity::Warning,
+                node,
+                format!(
+                    "Model '{}' {how} without {call}: dbt doesn't know it reads {} '{}', so it may build '{}' before it; {fix}.",
+                    node.label,
+                    upstream.node_type.label(),
+                    upstream.label,
+                    node.label,
+                ),
+            ));
+        }
+    }
+    out
 }
 
 /// Model name of a model node's label: `orders.v2` → `orders`.
@@ -990,7 +1106,7 @@ mod tests {
         let mut config = all_rules();
         config.today = chrono::NaiveDate::from_ymd_opt(2026, 12, 6).unwrap();
         let none = BTreeMap::new();
-        let r = lint_with_yaml(&g, &gov, &none, &config);
+        let r = lint_with_yaml(&g, Path::new(""), &gov, &none, &config);
         let deprecated: Vec<_> = r
             .findings
             .iter()
@@ -1014,11 +1130,104 @@ mod tests {
                 "public-model-without-contract".to_string(),
             ],
         )]);
-        let r = lint_with_yaml(&g, &gov, &ignores, &config);
+        let r = lint_with_yaml(&g, Path::new(""), &gov, &ignores, &config);
         assert!(r.findings.iter().all(|f| f.label != "api"
             || !matches!(f.rule, "dead-end-model" | "public-model-without-contract")));
         assert!(rules_for(&r, "root-model").contains(&"api".to_string()));
         assert!(rules_for(&r, "dead-end-model").contains(&"user".to_string()));
+    }
+
+    #[test]
+    fn hidden_dependencies_are_names_without_ref() {
+        let tmp = tempfile::tempdir().unwrap();
+        let g = layered(
+            &[
+                ("", "weekly_sales"),
+                ("", "declared"),
+                ("", "rendered"),
+                ("", "hidden"),
+                ("", "by_identifier"),
+                ("", "hardcoded"),
+                ("", "cte"),
+            ],
+            &["raw.items"],
+            &[("weekly_sales", "declared"), ("weekly_sales", "rendered")],
+        );
+        let models = tmp.path().join("models");
+        std::fs::create_dir_all(&models).unwrap();
+        let fc = "select * from ts_forecast_by('weekly_sales', material, week, qty, 'Naive', 4, '1w', MAP{})";
+        for (name, sql) in [
+            (
+                "weekly_sales",
+                "select * from {{ source('raw', 'items') }}".to_string(),
+            ),
+            (
+                "declared",
+                format!("-- depends_on: {{{{ ref('weekly_sales') }}}}\n{fc}"),
+            ),
+            (
+                "rendered",
+                "select * from ts_fill_gaps_by('{{ ref(\"weekly_sales\") }}', a, b, c, '1w')"
+                    .into(),
+            ),
+            ("hidden", fc.to_string()),
+            (
+                "by_identifier",
+                "select * from ts_stats_by(weekly_sales, m, w, q, '1w')".into(),
+            ),
+            (
+                "hardcoded",
+                "select * from main.weekly_sales join raw.items using (id)".into(),
+            ),
+            (
+                "cte",
+                "with weekly_sales as (select 1 as a) select * from weekly_sales".into(),
+            ),
+        ] {
+            std::fs::write(models.join(format!("{name}.sql")), sql).unwrap();
+        }
+        let findings = hidden_dependency_findings(&g, tmp.path());
+        let got: Vec<(&str, &str)> = findings
+            .iter()
+            .map(|f| {
+                (
+                    f.label.as_str(),
+                    f.message.split(" without ").next().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (
+                    "hidden",
+                    "Model 'hidden' passes 'weekly_sales' to ts_forecast_by()"
+                ),
+                (
+                    "by_identifier",
+                    "Model 'by_identifier' passes 'weekly_sales' to ts_stats_by()"
+                ),
+                (
+                    "hardcoded",
+                    "Model 'hardcoded' selects from 'main.weekly_sales'"
+                ),
+                ("hardcoded", "Model 'hardcoded' selects from 'raw.items'"),
+            ]
+        );
+        assert!(findings[0].message.ends_with(
+            "write '{{ ref(\"weekly_sales\") }}' in its place, or add `-- depends_on: {{ ref('weekly_sales') }}`."
+        ));
+        assert!(findings[3]
+            .message
+            .contains("use {{ source('raw', 'items') }}"));
+        let default = lint_with_yaml(
+            &g,
+            tmp.path(),
+            &Governance::new(),
+            &BTreeMap::new(),
+            &LintConfig::default(),
+        );
+        assert_eq!(rules_for(&default, "hidden-dependency").len(), 4);
     }
 
     #[test]
