@@ -11,7 +11,8 @@ use petgraph::stable_graph::NodeIndex;
 
 use super::types::{LineageGraph, NodeType};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
 pub enum GapReason {
     /// A `ref()` / `source()` with computed arguments, e.g. `ref(var('x'))`.
     DynamicRef(String),
@@ -48,6 +49,31 @@ pub struct LineageGap {
     pub reasons: Vec<GapReason>,
 }
 
+/// Why column or model lineage of a model with this SQL may be incomplete.
+pub fn gap_reasons(
+    sql: &str,
+    functions: &crate::parser::table_functions::TableFunctions,
+) -> Vec<GapReason> {
+    let mut reasons: Vec<GapReason> = crate::parser::loops::unresolved_dynamic_calls(sql)
+        .into_iter()
+        .map(GapReason::DynamicRef)
+        .collect();
+    if crate::parser::ast_column_lineage::sql_generated_by_jinja(sql) {
+        reasons.push(GapReason::GeneratedSql);
+    }
+    if let Some(call) = data_dependent_call(sql) {
+        reasons.push(GapReason::DataDependent(call));
+    }
+    if let Some(scan) = crate::parser::table_functions::scan(sql, functions) {
+        reasons.extend(
+            scan.unknown_functions
+                .into_iter()
+                .map(|f| GapReason::TableFunction(format!("{f}()"))),
+        );
+    }
+    reasons
+}
+
 /// Check the SQL models among `nodes`, reading files relative to `root`.
 pub fn lineage_gaps(
     graph: &LineageGraph,
@@ -67,23 +93,7 @@ pub fn lineage_gaps(
                 .as_ref()
                 .filter(|p| p.extension().is_some_and(|e| e == "sql"))?;
             let sql = std::fs::read_to_string(root.join(path)).ok()?;
-            let mut reasons: Vec<GapReason> = crate::parser::loops::unresolved_dynamic_calls(&sql)
-                .into_iter()
-                .map(GapReason::DynamicRef)
-                .collect();
-            if crate::parser::ast_column_lineage::sql_generated_by_jinja(&sql) {
-                reasons.push(GapReason::GeneratedSql);
-            }
-            if let Some(call) = data_dependent_call(&sql) {
-                reasons.push(GapReason::DataDependent(call));
-            }
-            if let Some(scan) = crate::parser::table_functions::scan(&sql, &functions) {
-                reasons.extend(
-                    scan.unknown_functions
-                        .into_iter()
-                        .map(|f| GapReason::TableFunction(format!("{f}()"))),
-                );
-            }
+            let reasons = gap_reasons(&sql, &functions);
             (!reasons.is_empty()).then(|| LineageGap {
                 model: node.label.clone(),
                 reasons,

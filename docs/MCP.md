@@ -64,7 +64,7 @@ Response declares all three capabilities (`tools`, `resources`, `prompts`).
 
 ## What's exposed
 
-### Tools (10)
+### Tools (14)
 
 | Tool | Purpose | Required args |
 |---|---|---|
@@ -78,6 +78,12 @@ Response declares all three capabilities (`tools`, `resources`, `prompts`).
 | `column_downstream` | Trace a column forward | `model`, `column` |
 | `lineage_bundle` | One-shot composition: lineage + SQL + descriptions for N hops | `model` |
 | `propose_test` | Draft an apply-ready YAML diff adding a generic test | `model`, `column`, `kind` |
+| `lint` | Lint findings for the project or some models (incl. `hidden-dependency`); `dbt-lineage.yml` applies | — (`models` optional) |
+| `lineage_gaps` | Models whose lineage can't be fully seen, and why | — (`models` optional) |
+| `check_model` | A model's columns and the upstream columns each reads, refs to nothing, tables read without `ref()`, gaps. Pass `sql` to check a draft before writing it | `model` (`sql` optional) |
+| `table_functions` | Table functions the project knows (packs, own): input argument and output columns | — (`name` optional) |
+
+`lint`, `lineage_gaps`, `check_model` and `table_functions` read the project from disk on every call, so they see files an agent has just written; the other tools use the graph loaded at startup.
 
 ### Resources
 
@@ -103,6 +109,7 @@ clients that support them.
 | `find-bottleneck` | `model` | Use run_results.json to find the slowest hop on the path |
 | `document-model` | `model` | Generate Markdown docs with lineage diagram |
 | `onboard-project` | — | Tour the project: summary, top fan-out, untested marts |
+| `build-model` | `model`, `goal` | Write a model and check it (`check_model`, `lint`) before running dbt |
 
 ## Prompt walkthroughs
 
@@ -178,6 +185,17 @@ patterns that work well:
    transformation (CASE, aggregation, filter).
 4. Returns a narrative of the data flow with the line numbers where the
    zero values likely originate.
+
+### "Write a model, then run dbt" loop
+
+1. Agent drafts the SQL and calls `check_model(model="demand_risk", sql=...)`.
+2. The result lists the columns the model will have and where each comes
+   from (`ds` ← `weekly_sales.week`, through `ts_forecast_by`), refs to
+   nothing, tables read by name without `ref()` and lineage gaps.
+3. Agent fixes the draft until those are empty, writes the file and calls
+   `lint(models=["demand_risk"])`.
+4. Only then `dbt build -s demand_risk+`: the build doesn't fail on build
+   order or a missing ref, and the remaining question is the data.
 
 ### "Before merge" review
 

@@ -19,7 +19,8 @@ use sqlparser::ast::{
 };
 
 /// How output columns come from a table function's arguments.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Out {
     /// The columns an argument names, under their own names (group keys).
     Arg(usize),
@@ -33,7 +34,7 @@ pub enum Out {
 }
 
 /// A table function and the shape of its output.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct TableFunction {
     pub name: String,
     /// Arguments naming the relations it reads. Column arguments and
@@ -48,10 +49,13 @@ pub struct TableFunctions {
     by_name: HashMap<String, TableFunction>,
     /// Prefixes functions are also registered under (`anofox_fcst_`).
     aliases: Vec<String>,
+    /// Names of the packs added.
+    packs: Vec<String>,
 }
 
 impl TableFunctions {
     pub fn add_pack(&mut self, pack: &super::packs::Pack) {
+        self.packs.push(pack.name.clone());
         for f in &pack.functions {
             self.extend(f.to_functions().expect("pack was validated"));
         }
@@ -66,6 +70,11 @@ impl TableFunctions {
         for f in functions {
             self.by_name.insert(f.name.clone(), f);
         }
+    }
+
+    /// Names of the packs in the set.
+    pub fn packs(&self) -> &[String] {
+        &self.packs
     }
 
     pub fn is_empty(&self) -> bool {
