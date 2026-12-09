@@ -19,7 +19,7 @@
 #    tests/fixtures/duckdb_extensions_expected/columns.json, which
 #    tests/duckdb_extensions_test.rs checks dbt-lineage's column lineage
 #    against. A difference means the extensions' output changed: update
-#    src/parser/table_functions.rs and rerun with --update.
+#    the pack (src/packs/) and rerun with --update.
 #
 # Prints a Markdown summary on stdout and exits 1 on any failure.
 #

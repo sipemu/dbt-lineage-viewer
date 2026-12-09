@@ -1,0 +1,51 @@
+name: Table-function packs
+
+# Builds tests/fixtures/duckdb_extensions_project with dbt v2 and the
+# extensions' community builds (scripts/accuracy-duckdb-ext/run.sh): fails
+# when a pack's functions (src/packs/) change their output columns in a new
+# extension release, or dbt-lineage's model lineage or hidden-dependency lint
+# disagrees with the build. Runs only when packs or table-function code
+# change, and weekly to catch extension releases.
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - "src/packs/**"
+      - "src/parser/packs.rs"
+      - "src/parser/table_functions.rs"
+      - "scripts/accuracy-duckdb-ext/**"
+      - "tests/fixtures/duckdb_extensions_*/**"
+      - ".github/workflows/table-function-packs.yml"
+  push:
+    branches: [master]
+    paths:
+      - "src/packs/**"
+      - "src/parser/packs.rs"
+      - "src/parser/table_functions.rs"
+      - "scripts/accuracy-duckdb-ext/**"
+      - "tests/fixtures/duckdb_extensions_*/**"
+      - ".github/workflows/table-function-packs.yml"
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  duckdb-extensions:
+    name: DuckDB extension pipeline vs dbt v2
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # No cache for dbt, DuckDB or the extensions: the weekly run must get
+      # the current extension builds.
+      - run: cargo build --release --no-default-features
+      - run: scripts/accuracy-duckdb-ext/run.sh >> "$GITHUB_STEP_SUMMARY"

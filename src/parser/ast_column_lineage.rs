@@ -122,7 +122,8 @@ fn analyze_graph(
     compiled: Option<&CompiledSql>,
     catalog: Option<&HashMap<String, Vec<String>>>,
 ) -> (Vec<ColumnEdge>, HashMap<String, Vec<String>>) {
-    let relations = Relations::new(graph);
+    let mut relations = Relations::new(graph);
+    relations.functions = super::packs::for_project(root);
     // Known columns: the warehouse's (catalog.json) when given, else
     // YAML-declared / CSV-header / SELECT-read ones. Models' columns are
     // replaced by what analysis infers as it reaches them.
@@ -161,14 +162,10 @@ fn analyze_graph(
             .collect();
         let declared = schema.get(&node.unique_id).cloned().unwrap_or_default();
         let model = match compiled.and_then(|c| c.sql.get(&node.unique_id).map(|sql| (c, sql))) {
-            Some((c, compiled_sql)) => analyze_compiled(
-                compiled_sql,
-                &c.relations,
-                &relations.by_name,
-                &schema,
-                &declared,
-            )
-            .or_else(|| analyze_model(&sql, &relations, &schema, &parents, &declared)),
+            Some((c, compiled_sql)) => {
+                analyze_compiled(compiled_sql, &c.relations, &relations, &schema, &declared)
+                    .or_else(|| analyze_model(&sql, &relations, &schema, &parents, &declared))
+            }
             None => {
                 // Render like `dbt compile` where Jinja shapes the SQL.
                 let rendered = needs_render(&sql)
@@ -194,13 +191,7 @@ fn analyze_graph(
                     .flatten();
                 rendered
                     .and_then(|r| {
-                        analyze_rendered(
-                            &r.sql,
-                            &r.relations,
-                            &relations.by_name,
-                            &schema,
-                            &declared,
-                        )
+                        analyze_rendered(&r.sql, &r.relations, &relations, &schema, &declared)
                     })
                     .or_else(|| analyze_model(&sql, &relations, &schema, &parents, &declared))
             }
@@ -291,7 +282,8 @@ fn graph_nodes(graph: &LineageGraph, root: &std::path::Path) -> Vec<super::rende
 }
 
 /// Analyze one model's SQL. Public for direct testing: `schema` maps node ids
-/// to known column names, `labels` maps ref names to node ids.
+/// to known column names, `labels` maps ref names to node ids. Every built-in
+/// table-function pack applies.
 pub fn analyze_sql(
     sql: &str,
     target_node_id: &str,
@@ -307,6 +299,7 @@ pub fn analyze_sql(
         by_name: names_of(labels, &sources),
         by_ref: labels.clone(),
         sources,
+        functions: super::packs::all_builtin(),
     };
     analyze_model(sql, &relations, schema, &[], &[])
         .map(|m| {
@@ -331,6 +324,8 @@ struct Relations {
     /// Relation name as written in SQL → node id: ref names, and
     /// `<source>.<table>` / `<table>` for sources.
     by_name: HashMap<String, String>,
+    /// Table functions the project uses.
+    functions: table_functions::TableFunctions,
 }
 
 impl Relations {
@@ -363,6 +358,7 @@ impl Relations {
             by_ref,
             sources,
             by_name,
+            functions: Default::default(),
         }
     }
 
@@ -616,6 +612,8 @@ struct Binder<'a> {
     /// Relation names a table function's arguments may give (see
     /// [`Relations::by_name`]).
     names: &'a HashMap<String, String>,
+    /// Table functions the project uses.
+    functions: &'a table_functions::TableFunctions,
 }
 
 /// dbt inlines ephemeral models into compiled SQL as CTEs with this prefix.
@@ -897,7 +895,7 @@ impl Binder<'_> {
             .map(|i| i.value.to_lowercase())
             .unwrap_or_default();
         let alias = alias.map(|a| a.name.value.to_lowercase()).unwrap_or(fname);
-        let Some(f) = table_functions::lookup(name) else {
+        let Some(f) = self.functions.lookup(name) else {
             rels.push((alias, Rel::Unknown));
             return;
         };
@@ -922,17 +920,17 @@ impl Binder<'_> {
                 .collect()
         };
         let mut scope = Scope::default();
-        for out in f.output {
+        for out in &f.output {
             match *out {
                 table_functions::Out::Arg(i) => {
                     for c in cols_of(i) {
                         scope.cols.push((c.clone(), read(vec![c]), true));
                     }
                 }
-                table_functions::Out::Renamed(to, i) => {
+                table_functions::Out::Renamed(ref to, i) => {
                     scope.cols.push((to.to_string(), read(cols_of(i)), true));
                 }
-                table_functions::Out::Computed(names, from) => {
+                table_functions::Out::Computed(ref names, ref from) => {
                     let inputs: Vec<String> = from.iter().flat_map(|&i| cols_of(i)).collect();
                     for n in names {
                         scope
@@ -1127,6 +1125,7 @@ pub(crate) fn plain_query(sql: &str) -> Option<Query> {
         by_ref: HashMap::new(),
         sources: HashSet::new(),
         by_name: HashMap::new(),
+        functions: Default::default(),
     };
     let (cleaned, _) = neutralize_jinja(sql, &relations);
     parse(&cleaned).or_else(|| parse(&separate_jinja_items(&cleaned)))
@@ -1195,6 +1194,7 @@ fn analyze_model(
         placeholders: &placeholders,
         relations: None,
         names: &relations.by_name,
+        functions: &relations.functions,
     };
     Some(model_result(&binder, &query, declared))
 }
@@ -1203,17 +1203,18 @@ fn analyze_model(
 /// placeholders point into `relations`.
 fn analyze_rendered(
     sql: &str,
-    relations: &[String],
-    names: &HashMap<String, String>,
+    placeholders: &[String],
+    relations: &Relations,
     schema: &HashMap<String, Vec<String>>,
     declared: &[String],
 ) -> Option<ModelResult> {
     let query = parse(sql)?;
     let binder = Binder {
         schema,
-        placeholders: relations,
+        placeholders,
         relations: None,
-        names,
+        names: &relations.by_name,
+        functions: &relations.functions,
     };
     Some(model_result(&binder, &query, declared))
 }
@@ -1222,8 +1223,8 @@ fn analyze_rendered(
 /// manifest.
 fn analyze_compiled(
     sql: &str,
-    relations: &HashMap<String, String>,
-    names: &HashMap<String, String>,
+    compiled: &HashMap<String, String>,
+    relations: &Relations,
     schema: &HashMap<String, Vec<String>>,
     declared: &[String],
 ) -> Option<ModelResult> {
@@ -1231,8 +1232,9 @@ fn analyze_compiled(
     let binder = Binder {
         schema,
         placeholders: &[],
-        relations: Some(relations),
-        names,
+        relations: Some(compiled),
+        names: &relations.by_name,
+        functions: &relations.functions,
     };
     Some(model_result(&binder, &query, declared))
 }
@@ -1710,13 +1712,18 @@ mod tests {
             "source.raw.customers".to_string(),
             vec!["id".to_string(), "name".to_string()],
         )]);
-        let mut got: Vec<(String, String, String)> =
-            analyze_compiled(sql, &relations, &HashMap::new(), &schema, &[])
-                .unwrap()
-                .edges
-                .into_iter()
-                .map(|e| (e.source_node, e.source_column, e.target_column))
-                .collect();
+        let mut got: Vec<(String, String, String)> = analyze_compiled(
+            sql,
+            &relations,
+            &Relations::new(&LineageGraph::new()),
+            &schema,
+            &[],
+        )
+        .unwrap()
+        .edges
+        .into_iter()
+        .map(|e| (e.source_node, e.source_column, e.target_column))
+        .collect();
         got.sort();
         assert_eq!(
             got,

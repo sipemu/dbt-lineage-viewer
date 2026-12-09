@@ -1,0 +1,65 @@
+# Table functions
+
+Some DuckDB extensions take their input table by name, in a table function's arguments:
+
+```sql
+select * from ts_forecast_by('{{ ref("weekly_sales") }}', material, week, qty, 'AutoETS', 13, '1w', MAP{})
+```
+
+dbt-lineage follows column lineage through such a call when it knows the function: which argument names the input table and which columns the function returns. Those definitions come in **packs**, one per family of extensions, and from the project itself. A project only gets the packs it uses, so a function name like `iqr` or `volume` means nothing special in a project that doesn't load the extension.
+
+Without a definition, a model reading a table function is listed under *Lineage may be incomplete* in the CI report, and its column lineage stops there. The `hidden-dependency` lint rule ([LINT.md](LINT.md#hidden-dependency)) works either way for table names in strings.
+
+## Packs
+
+| Pack | Functions | Used when |
+| --- | --- | --- |
+| `anofox` | anofox_forecast, anofox_statistics and anofox_tabular table functions ([src/packs/anofox.yml](../src/packs/anofox.yml)) | a DuckDB target in the project's profile loads one of these extensions |
+| `duckdb` | DuckDB's `query_table` ([src/packs/duckdb.yml](../src/packs/duckdb.yml)) | the project's profile has a DuckDB target |
+
+A pack is used when the project's dbt profile matches it: dbt-lineage reads `profiles.yml` (from `$DBT_PROFILES_DIR`, the project directory, then `~/.dbt`) for the profile `dbt_project.yml` names, and looks at each target's `type` and `extensions` (`- anofox_forecast` or `- {name: anofox_forecast, repo: community}`). A `LOAD` or `INSTALL` of the extension in a `dbt_project.yml` hook counts too.
+
+To choose the packs yourself, list them in `dbt-lineage.yml` next to `dbt_project.yml`; this replaces detection, and `[]` turns all packs off:
+
+```yaml
+table_functions:
+  packs: [anofox]
+```
+
+The anofox pack is checked in CI against the extensions' community builds: [`scripts/accuracy-duckdb-ext/run.sh`](../scripts/accuracy-duckdb-ext/run.sh) builds a model per function with dbt v2 ([`tests/fixtures/duckdb_extensions_project`](../tests/fixtures/duckdb_extensions_project)) and compares the columns DuckDB creates with what dbt-lineage infers, on changes to the pack and weekly.
+
+## Your own functions
+
+Declare a project's own table functions (an in-house extension, a table macro) in `dbt-lineage.yml`, in the format packs use:
+
+```yaml
+table_functions:
+  functions:
+    # risk_scores(source, id_col, value_col): the input rows plus a score.
+    - names: [risk_scores]
+      output:
+        - input
+        - {computed: [score, band], from: [2]}
+```
+
+## Format
+
+Each entry describes functions with the same shape of output:
+
+| Key | Meaning |
+| --- | --- |
+| `names` | function names (any case) |
+| `tables` | positions (from 0) of the arguments naming the relations read; default `[0]`. Column arguments refer to the first |
+| `output` | the columns returned, in order (below) |
+| `ci` | pack files only: `false` when CI can't build the function (missing from the builds it installs) |
+
+`output` lists, in order:
+
+| Entry | Columns |
+| --- | --- |
+| `input` | every column of the input relation, unchanged |
+| `{arg: 1}` | the column(s) argument 1 names (`material`, `'material'`, `[a, b]`), under their own names |
+| `{as: ds, arg: 2}` | a column `ds` holding the column argument 2 names |
+| `{computed: [yhat, yhat_lower], from: [3]}` | new columns computed from the columns arguments 3 names (`from` may be empty) |
+
+A pack file adds `name`, `description`, `detect: {adapter: duckdb, extensions: [...]}` and `aliases` (prefixes the functions are also registered under, such as `anofox_fcst_`). New packs go in [src/packs/](../src/packs/) and the list in [src/parser/packs.rs](../src/parser/packs.rs).

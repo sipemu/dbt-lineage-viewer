@@ -9,6 +9,7 @@ pub mod loops;
 pub mod macros;
 pub mod manifest;
 pub mod manifest_check;
+pub mod packs;
 pub mod project;
 pub mod python;
 pub mod render;

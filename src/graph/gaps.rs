@@ -54,6 +54,7 @@ pub fn lineage_gaps(
     root: &Path,
     nodes: impl IntoIterator<Item = NodeIndex>,
 ) -> Vec<LineageGap> {
+    let functions = crate::parser::packs::for_project(root);
     let mut gaps: Vec<LineageGap> = nodes
         .into_iter()
         .filter_map(|idx| {
@@ -76,7 +77,7 @@ pub fn lineage_gaps(
             if let Some(call) = data_dependent_call(&sql) {
                 reasons.push(GapReason::DataDependent(call));
             }
-            if let Some(scan) = crate::parser::table_functions::scan(&sql) {
+            if let Some(scan) = crate::parser::table_functions::scan(&sql, &functions) {
                 reasons.extend(
                     scan.unknown_functions
                         .into_iter()
@@ -121,6 +122,11 @@ mod tests {
                 "-- depends_on: {{ ref('a') }}\nselect * from cold_start_analogs('CP-45', 5, min_history_months := 6) join range(3) r on true",
             ),
         ];
+        std::fs::write(
+            tmp.path().join("dbt-lineage.yml"),
+            "table_functions: {packs: [anofox]}",
+        )
+        .unwrap();
         let mut g = LineageGraph::new();
         let mut idx = Vec::new();
         for (file, sql) in files {
