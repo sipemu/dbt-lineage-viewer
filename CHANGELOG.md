@@ -5,6 +5,8 @@ Notable changes per release. Full per-release notes live on the
 
 ## [Unreleased]
 
+## [0.22.0] – 2026-12-09
+
 ### Added
 
 - Lint rule `hidden-dependency` (on by default, warning): a model that names
