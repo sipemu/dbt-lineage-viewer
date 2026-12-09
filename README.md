@@ -196,10 +196,11 @@ pack covers about 50 functions of anofox_forecast, anofox_statistics and
 anofox_tabular), and a project can declare its own functions in
 `dbt-lineage.yml`: see [`docs/TABLE_FUNCTIONS.md`](docs/TABLE_FUNCTIONS.md).
 [`tests/fixtures/duckdb_extensions_project`](tests/fixtures/duckdb_extensions_project)
-is a pipeline written this way: CI builds it with dbt v2 and the
-extensions' community builds
-([`scripts/accuracy-duckdb-ext`](scripts/accuracy-duckdb-ext/run.sh)) and
-checks the columns dbt-lineage infers against the tables DuckDB creates.
+is a pipeline written this way: CI builds it on DuckDB 1.5.6 with the
+extensions' current community builds
+([`scripts/accuracy-duckdb-ext`](scripts/accuracy-duckdb-ext/run.sh)),
+checks the columns dbt-lineage infers against the tables DuckDB creates, and
+its model lineage against `dbt parse`.
 
 ## Compared with dbt's own tools
 

@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
-# Build the DuckDB-extension fixture pipeline with dbt and check dbt-lineage on it.
+# Build the DuckDB-extension fixture pipeline and check dbt-lineage on it.
 #
 # tests/fixtures/duckdb_extensions_project reads its inputs through table
-# functions of the anofox DuckDB extensions (anofox_forecast,
-# anofox_statistics, anofox_tabular), by name, as those extensions take them.
-# This script:
+# functions of the anofox DuckDB extensions, by name, as those extensions
+# take them. This script:
 #
-# 1. installs dbt (the standalone binary) and the DuckDB CLI into the work
-#    directory, and the extensions from DuckDB's community repository (dbt v2
-#    installs `extensions:` from the core repository only). Everything runs
-#    with HOME set to the work directory, so ~/.duckdb and shell profiles are
-#    left alone;
-# 2. runs `dbt build` on a copy of the fixture: every model and test must pass;
-# 3. checks `dbt-lineage verify` against the manifest of that build (model
-#    lineage as dbt v2 sees it) and that `dbt-lineage lint` reports no
-#    hidden-dependency;
-# 4. reads each model's columns from the DuckDB file and compares them with
+# 1. installs the DuckDB CLI and the extensions' current builds from DuckDB's
+#    community repository into the work directory (HOME points there, so
+#    ~/.duckdb and shell profiles are left alone);
+# 2. builds the fixture with that DuckDB: seeds from their CSV, each model's
+#    SQL with its refs rendered to table names, in passes until every model
+#    is built (dbt v2's DuckDB driver is older than the extensions support,
+#    so dbt doesn't run the models);
+# 3. runs `dbt parse` (no warehouse, no extensions) and checks
+#    `dbt-lineage verify` against its manifest, and that `dbt-lineage lint`
+#    reports no hidden-dependency;
+# 4. compares each table's columns with
 #    tests/fixtures/duckdb_extensions_expected/columns.json, which
 #    tests/duckdb_extensions_test.rs checks dbt-lineage's column lineage
-#    against. A difference means the extensions' output changed: update
-#    the pack (src/packs/) and rerun with --update.
+#    against. A difference means the extensions' output changed: update the
+#    pack (src/packs/) and rerun with --update.
 #
 # Prints a Markdown summary on stdout and exits 1 on any failure.
 #
@@ -35,11 +35,9 @@ FIXTURE="$ROOT/tests/fixtures/duckdb_extensions_project"
 EXPECTED="$ROOT/tests/fixtures/duckdb_extensions_expected/columns.json"
 
 DBT_VERSION="2.0.14"
-# The DuckDB version dbt's DuckDB driver embeds: extensions are installed per
-# DuckDB version (~/.duckdb/extensions/v<version>/), so they must be installed
-# with this CLI version. dbt names the version it looks for when an extension
-# is missing.
-DUCKDB_VERSION="1.5.4"
+# The oldest DuckDB the anofox extensions support (and the newest with builds
+# of all of them in the community repository).
+DUCKDB_VERSION="1.5.6"
 EXTENSIONS=(anofox_forecast anofox_statistics anofox_tabular)
 
 binary="$ROOT/target/release/dbt-lineage"
@@ -50,7 +48,7 @@ while [ $# -gt 0 ]; do
     --binary) binary="$2"; shift ;;
     --work-dir) work="$2"; shift ;;
     --update) update=true ;;
-    -h | --help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
     shift
@@ -65,7 +63,7 @@ log() { echo "+ $*" >&2; }
 failures=()
 fail() { failures+=("$1"); }
 
-# dbt, the standalone binary, pinned.
+# dbt, the standalone binary, pinned: only `dbt parse`.
 dbt="$work/dbt/bin/dbt"
 if [ "$("$dbt" --version 2>/dev/null | cut -d ' ' -f 2)" != "$DBT_VERSION" ]; then
     log "install dbt $DBT_VERSION"
@@ -73,8 +71,7 @@ if [ "$("$dbt" --version 2>/dev/null | cut -d ' ' -f 2)" != "$DBT_VERSION" ]; th
         sh -s -- --version "$DBT_VERSION" --prefix "$work/dbt" >&2
 fi
 
-# The DuckDB CLI dbt's driver matches.
-duckdb="$work/bin/duckdb"
+duckdb="$work/bin/duckdb-$DUCKDB_VERSION"
 if [ "$("$duckdb" --version 2>/dev/null | cut -d ' ' -f 1)" != "v$DUCKDB_VERSION" ]; then
     case "$(uname -s)-$(uname -m)" in
     Linux-x86_64) asset=linux-amd64 ;;
@@ -86,14 +83,21 @@ if [ "$("$duckdb" --version 2>/dev/null | cut -d ' ' -f 1)" != "v$DUCKDB_VERSION
     curl -fsSL -o "$work/duckdb.zip" \
         "https://github.com/duckdb/duckdb/releases/download/v$DUCKDB_VERSION/duckdb_cli-$asset.zip"
     unzip -o -q "$work/duckdb.zip" -d "$work/bin"
+    mv "$work/bin/duckdb" "$duckdb"
     rm "$work/duckdb.zip"
 fi
+# Plain output: no agent mode, no ~/.duckdbrc.
+ddb() { AI_AGENT= "$duckdb" -no-init "$@"; }
 
+load=""
 installs=""
-for e in "${EXTENSIONS[@]}"; do installs+="INSTALL $e FROM community; "; done
+for e in "${EXTENSIONS[@]}"; do
+    installs+="FORCE INSTALL $e FROM community; "
+    load+="LOAD $e; "
+done
 log "$installs"
-"$duckdb" -c "$installs" >&2
-versions="$("$duckdb" -json -c "select extension_name, extension_version from duckdb_extensions()
+ddb -c "$installs" >&2
+versions="$(ddb -json -c "select extension_name, extension_version from duckdb_extensions()
     where installed and extension_name like 'anofox%' order by 1" |
     jq -c 'map({(.extension_name): .extension_version}) | add')"
 echo "extensions: $versions" >&2
@@ -102,11 +106,46 @@ project="$work/project"
 rm -rf "$project"
 cp -R "$FIXTURE" "$project"
 rm -rf "$project/target" "$project/.dbt-lineage"
+db="$project/target/ext_pipeline.duckdb"
+mkdir -p "$project/target"
 
-log "dbt build"
-(cd "$project" && "$dbt" build --profiles-dir .) >&2 || fail "dbt build failed"
+# Seeds: the CSV with dbt_project.yml's column types.
+types="$(grep -A8 'column_types:' "$project/dbt_project.yml" | grep -E '^\s+[a-z_]+: [a-z]+$' |
+    sed -E "s/^\s+([a-z_]+): ([a-z]+)$/'\1': '\2'/" | paste -sd, -)"
+for csv in "$project"/seeds/*.csv; do
+    name="$(basename "$csv" .csv)"
+    ddb "$db" -c "CREATE TABLE $name AS FROM read_csv('$csv', header = true, columns = {$types})" >&2
+done
 
-log "dbt-lineage verify"
+# Models: refs rendered to table names (a ref inside a string becomes the
+# name in the string), built in passes until none is left.
+declare -A pending
+while IFS= read -r -d '' f; do
+    pending["$(basename "$f" .sql)"]="$f"
+done < <(find "$project/models" -name '*.sql' -print0)
+errors="$work/errors"
+while [ ${#pending[@]} -gt 0 ]; do
+    built=0
+    for name in "${!pending[@]}"; do
+        sql="$(sed -E "s/\{\{ *ref\( *['\"]([a-z_0-9]+)['\"] *\) *\}\}/\1/g" "${pending[$name]}")"
+        if grep -q '{{\|{%' <<<"$sql"; then
+            echo "unsupported Jinja in $name" >&2
+            exit 2
+        fi
+        if ddb "$db" -c "$load CREATE OR REPLACE TABLE $name AS $sql" >/dev/null 2>"$errors.$name"; then
+            unset "pending[$name]"
+            rm -f "$errors.$name"
+            built=$((built + 1))
+        fi
+    done
+    [ $built -gt 0 ] || break
+done
+for name in "${!pending[@]}"; do
+    fail "model $name doesn't build: $(grep -v '^\[anofox\]' "$errors.$name" | head -2 | tr '\n' ' ')"
+done
+
+log "dbt parse"
+(cd "$project" && "$dbt" parse --profiles-dir .) >&2 || fail "dbt parse failed"
 verified=ok
 "$binary" verify -p "$project" --no-cache --manifest "$project/target/manifest.json" >&2 ||
     { verified=differs; fail "dbt-lineage verify: model lineage differs from dbt's"; }
@@ -118,20 +157,15 @@ while IFS= read -r message; do
     fail "lint: $message"
 done < <(jq -r '.[]' <<<"$hidden")
 
-db="$project/target/ext_pipeline.duckdb"
-models='{}'
-if [ -f "$db" ]; then
-    models="$("$duckdb" -readonly -json "$db" -c "select table_name,
-        list(lower(column_name) order by ordinal_position) as cols
-        from information_schema.columns where table_schema = 'main' group by 1 order by 1" |
-        jq -c 'map({(.table_name): .cols}) | add')"
-fi
+models="$(ddb -readonly -json "$db" -c "select table_name,
+    list(lower(column_name) order by ordinal_position) as cols
+    from information_schema.columns where table_schema = 'main' group by 1 order by 1" |
+    jq -c 'map({(.table_name): .cols}) | add')"
 
 if $update; then
     mkdir -p "$(dirname "$EXPECTED")"
-    jq -n --arg dbt "$DBT_VERSION" --arg duckdb "$DUCKDB_VERSION" \
-        --argjson extensions "$versions" --argjson models "$models" \
-        '{dbt: $dbt, duckdb: $duckdb, extensions: $extensions, models: $models}' >"$EXPECTED"
+    jq -n --arg duckdb "$DUCKDB_VERSION" --argjson extensions "$versions" --argjson models "$models" \
+        '{duckdb: $duckdb, extensions: $extensions, models: $models}' >"$EXPECTED"
     echo "wrote ${EXPECTED#"$ROOT/"}" >&2
 elif ! jq -e --argjson models "$models" '.models == $models' "$EXPECTED" >/dev/null; then
     fail "model columns differ from ${EXPECTED#"$ROOT/"} (extensions $(jq -c .extensions "$EXPECTED") -> $versions)"
@@ -140,11 +174,12 @@ fi
 
 echo "### DuckDB extension pipeline"
 echo
-echo "dbt $DBT_VERSION, DuckDB $DUCKDB_VERSION, $(jq -r 'to_entries | map("\(.key) \(.value)") | join(", ")' <<<"$versions")"
+echo "DuckDB $DUCKDB_VERSION, $(jq -r 'to_entries | map("\(.key) \(.value)") | join(", ")' <<<"$versions"); dbt $DBT_VERSION (parse)"
 echo
 echo "| Check | Result |"
 echo "| --- | --- |"
-echo "| Models built | $(jq 'length' <<<"$models") |"
+echo "| Tables built | $(jq 'length' <<<"$models") |"
+echo "| Models not built | ${#pending[@]} |"
 echo "| Hidden dependencies | $(jq 'length' <<<"$hidden") |"
 echo "| Model lineage vs dbt $DBT_VERSION | $verified |"
 

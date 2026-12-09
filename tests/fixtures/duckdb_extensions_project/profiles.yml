@@ -1,7 +1,7 @@
-# DuckDB in a local file. dbt v2 installs `extensions:` from DuckDB's core
-# repository, so the anofox extensions (community repository) must be
-# installed beforehand: scripts/accuracy-duckdb-ext/run.sh does that in a
-# scratch HOME.
+# DuckDB in a local file, with the anofox extensions. dbt-lineage detects
+# the anofox pack from this list. dbt v2 (2.0.17) runs DuckDB 1.5.4, older
+# than the extensions support (1.5.6), so scripts/accuracy-duckdb-ext/run.sh
+# builds the models with the DuckDB CLI and uses dbt only to parse.
 ext_pipeline:
   target: local
   outputs:
