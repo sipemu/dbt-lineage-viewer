@@ -49,6 +49,14 @@ pub fn registry() -> Vec<PromptSpec> {
             ]),
         },
         PromptSpec {
+            name: "build-model",
+            description: "Write a new model (or change one) and check it before running dbt: columns, refs, tables read without ref(), lineage gaps.",
+            arguments: json!([
+                {"name": "model", "description": "Model to write or change", "required": true},
+                {"name": "goal", "description": "What the model should compute", "required": true}
+            ]),
+        },
+        PromptSpec {
             name: "onboard-project",
             description: "Tour an unfamiliar dbt project: summary, top fan-out models, untested marts, and suggested next steps.",
             arguments: json!([]),
@@ -90,6 +98,18 @@ pub fn get(name: &str, args: &Value) -> Result<Value> {
                 "Use `get_model_details(model=\"{model}\")` and `read_model_sql(model=\"{model}\")` to draft a Markdown documentation page. Include: description (or one inferred from the SQL), upstream / downstream lists, columns with brief inferred descriptions, and a Mermaid lineage block (use the `dbt-lineage://model/{model}/lineage.mermaid` resource)."
             )
         }
+        "build-model" => {
+            let model = required_str(args, "model")?;
+            let goal = required_str(args, "goal")?;
+            format!(
+                "Write dbt model `{model}`: {goal}\n\n\
+                 1. Find the inputs with `search_models` and their columns with `check_model` (no `sql`) or `get_model_details`. For a table function, `table_functions` says which argument is the input table and which columns it returns.\n\
+                 2. Draft the SQL. Read other models with `{{{{ ref('...') }}}}`; a table function takes its input as `'{{{{ ref(\"...\") }}}}'` in the string.\n\
+                 3. Call `check_model(model=\"{model}\", sql=...)` and fix the draft until `unresolved`, `hidden_dependencies` and `gaps` are empty (or a gap is explained) and `columns` are the ones intended, each read from the right upstream column.\n\
+                 4. Write the file, then call `lint(models=[\"{model}\"])`.\n\
+                 5. Only then run `dbt build -s {model}+` to test the data."
+            )
+        }
         "onboard-project" => {
             "Call `summary` to get an overview. Then surface: top 3 fan-out models, any untested marts (use `search_models` + `impact` to identify them), and suggest the first 3 things a new contributor should read. Keep it to one screen."
                 .to_string()
@@ -126,9 +146,24 @@ mod tests {
             "find-bottleneck",
             "document-model",
             "onboard-project",
+            "build-model",
         ] {
             assert!(names.contains(&n), "missing prompt {}", n);
         }
+    }
+
+    #[test]
+    fn build_model_prompt_names_the_check_loop() {
+        let out = get(
+            "build-model",
+            &json!({"model": "demand_risk", "goal": "forecast spread per material"}),
+        )
+        .unwrap();
+        let text = out["messages"][0]["content"]["text"].as_str().unwrap();
+        assert!(text.starts_with("Write dbt model `demand_risk`: forecast spread per material"));
+        assert!(text.contains("`check_model(model=\"demand_risk\", sql=...)`"));
+        assert!(text.contains("'{{ ref(\"...\") }}'"));
+        assert!(text.contains("dbt build -s demand_risk+"));
     }
 
     #[test]

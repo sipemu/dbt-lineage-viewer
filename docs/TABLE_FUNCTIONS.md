@@ -42,15 +42,34 @@ table_functions:
         - {computed: [score, band], from: [2]}
 ```
 
+### Tables a function reads by convention
+
+Some functions read fixed tables without being told: `cold_start_analogs('CP-45', 5)` reads `bom_items` and `goods_movements`. Declare those with `reads`; `output` can be left out when the columns aren't known (column lineage then stops at the call, as for an unknown function):
+
+```yaml
+table_functions:
+  functions:
+    - names: [cold_start_analogs]
+      tables: []                      # no argument names a table
+      reads: [bom_items, goods_movements]
+```
+
+`lint` then reports a model calling the function without a `ref()` to those tables (`hidden-dependency`).
+
+## Computed table names
+
+When a known function's input argument is neither a string nor an identifier (`ts_forecast_by(getvariable('t'), ...)`, `query_table('stg_' || x)`), the table is named at run time: neither dbt nor dbt-lineage sees it. Such models are listed as lineage gaps (*input table computed at run time*).
+
 ## Format
 
-Each entry describes functions with the same shape of output:
+Each entry describes functions with the same shape of output; it needs `output`, `reads` or both:
 
 | Key | Meaning |
 | --- | --- |
 | `names` | function names (any case) |
 | `tables` | positions (from 0) of the arguments naming the relations read; default `[0]`. Column arguments refer to the first |
-| `output` | the columns returned, in order (below) |
+| `output` | the columns returned, in order (below); without it, column lineage stops at the call |
+| `reads` | tables the function reads without being told, by name |
 | `ci` | pack files only: `false` when CI can't build the function (missing from the builds it installs) |
 
 `output` lists, in order:

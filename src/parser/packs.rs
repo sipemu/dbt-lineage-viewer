@@ -62,7 +62,12 @@ pub struct FunctionDef {
     /// Arguments naming the relations read; column arguments refer to the first.
     #[serde(default = "first_argument")]
     pub tables: Vec<usize>,
-    pub output: Vec<OutDef>,
+    /// The columns returned; without it, column lineage stops at the call.
+    pub output: Option<Vec<OutDef>>,
+    /// Tables the function reads without being told, by name
+    /// (`cold_start_analogs` reads `bom_items`).
+    #[serde(default)]
+    pub reads: Vec<String>,
     /// Built by the fixture in CI (false: missing from the builds CI installs).
     #[serde(default = "yes")]
     pub ci: bool,
@@ -121,11 +126,14 @@ impl OutDef {
 impl FunctionDef {
     /// One [`TableFunction`] per name.
     pub fn to_functions(&self) -> Result<Vec<TableFunction>> {
+        if self.output.is_none() && self.reads.is_empty() {
+            bail!("{}: give `output`, `reads` or both", self.names.join(", "));
+        }
         let output = self
             .output
-            .iter()
-            .map(OutDef::to_out)
-            .collect::<Result<Vec<_>>>()
+            .as_ref()
+            .map(|o| o.iter().map(OutDef::to_out).collect::<Result<Vec<_>>>())
+            .transpose()
             .with_context(|| format!("in {}", self.names.join(", ")))?;
         Ok(self
             .names
@@ -134,6 +142,7 @@ impl FunctionDef {
                 name: n.to_lowercase(),
                 tables: self.tables.clone(),
                 output: output.clone(),
+                reads: self.reads.iter().map(|r| r.to_lowercase()).collect(),
             })
             .collect())
     }
@@ -395,6 +404,25 @@ mod tests {
             &env("duckdb", &["anofox_forecast"]),
         );
         assert!(off.is_empty());
+    }
+
+    #[test]
+    fn functions_may_declare_only_what_they_read() {
+        let settings: Settings = serde_yaml::from_str(
+            "functions:\n  - names: [cold_start_analogs]\n    tables: []\n    reads: [BOM_Items, goods_movements]",
+        )
+        .unwrap();
+        settings.validate().unwrap();
+        let f = resolve(&settings, &env("duckdb", &[]));
+        let analogs = f.get("cold_start_analogs").unwrap();
+        assert_eq!(analogs.reads, ["bom_items", "goods_movements"]);
+        assert!(analogs.output.is_none() && analogs.tables.is_empty());
+        let neither: Settings = serde_yaml::from_str("functions:\n  - names: [f]").unwrap();
+        assert!(neither
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("give `output`, `reads` or both"));
     }
 
     #[test]

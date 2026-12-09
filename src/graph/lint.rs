@@ -312,26 +312,7 @@ pub fn lint_with_yaml(
 /// extensions take a table) or as a hard-coded table (`from main.orders`).
 /// dbt may build the model before that input, or not rebuild it after.
 pub fn hidden_dependency_findings(graph: &LineageGraph, root: &Path) -> Vec<LintFinding> {
-    // Name as written → node: ref names, `<source>.<table>` and `<table>`.
-    let mut by_name: BTreeMap<String, NodeIndex> = BTreeMap::new();
-    for idx in graph.node_indices() {
-        let n = &graph[idx];
-        match n.node_type {
-            NodeType::Model | NodeType::Seed | NodeType::Snapshot => {
-                by_name.entry(n.label.to_lowercase()).or_insert(idx);
-            }
-            _ => {}
-        }
-    }
-    for idx in graph.node_indices() {
-        let n = &graph[idx];
-        if n.node_type == NodeType::Source {
-            by_name.insert(n.label.to_lowercase(), idx);
-            if let Some((_, table)) = n.label.rsplit_once('.') {
-                by_name.entry(table.to_lowercase()).or_insert(idx);
-            }
-        }
-    }
+    let by_name = relation_names(graph);
     // Parsing every model's SQL dominates; do it in parallel.
     use rayon::prelude::*;
     let models: Vec<(NodeIndex, &Path)> = graph
@@ -356,56 +337,108 @@ pub fn hidden_dependency_findings(graph: &LineageGraph, root: &Path) -> Vec<Lint
             Some((idx, crate::parser::table_functions::scan(&sql, &functions)?))
         })
         .collect();
-    let mut out = Vec::new();
-    for (idx, scan) in scans {
-        let node = &graph[idx];
-        let mut reported = BTreeSet::new();
-        for m in &scan.mentions {
-            let last = m.parts.last().map(String::as_str).unwrap_or_default();
-            let qualified = (m.parts.len() >= 2).then(|| m.parts[m.parts.len() - 2..].join("."));
-            let Some(&up) = qualified
-                .and_then(|q| by_name.get(&q))
-                .or_else(|| by_name.get(last))
-            else {
-                continue;
-            };
-            if up == idx || graph.contains_edge(up, idx) || !reported.insert(up) {
-                continue;
+    scans
+        .into_iter()
+        .flat_map(|(idx, scan)| model_hidden_dependencies(graph, &by_name, idx, &scan))
+        .collect()
+}
+
+/// [`hidden_dependency_findings`] for one model whose SQL is `sql` (a draft
+/// not yet on disk, say); the model's incoming edges are its refs.
+pub fn hidden_dependencies_in(
+    graph: &LineageGraph,
+    root: &Path,
+    idx: NodeIndex,
+    sql: &str,
+) -> Vec<LintFinding> {
+    let functions = crate::parser::packs::for_project(root);
+    crate::parser::table_functions::scan(sql, &functions)
+        .map(|scan| model_hidden_dependencies(graph, &relation_names(graph), idx, &scan))
+        .unwrap_or_default()
+}
+
+/// Name as written → node: ref names, `<source>.<table>` and `<table>`.
+fn relation_names(graph: &LineageGraph) -> BTreeMap<String, NodeIndex> {
+    let mut by_name: BTreeMap<String, NodeIndex> = BTreeMap::new();
+    for idx in graph.node_indices() {
+        let n = &graph[idx];
+        match n.node_type {
+            NodeType::Model | NodeType::Seed | NodeType::Snapshot => {
+                by_name.entry(n.label.to_lowercase()).or_insert(idx);
             }
-            let upstream = &graph[up];
-            let call = match upstream.node_type {
-                NodeType::Source => match upstream.label.split_once('.') {
-                    Some((s, t)) => format!("source('{s}', '{t}')"),
-                    None => format!("source(..., '{}')", upstream.label),
-                },
-                _ => format!("ref('{}')", upstream.label),
-            };
-            let (how, fix) = match &m.function {
-                Some(f) => (
-                    format!("passes '{}' to {f}()", m.parts.join(".")),
-                    format!(
-                        "write '{{{{ {} }}}}' in its place, or add `-- depends_on: {{{{ {call} }}}}`",
-                        call.replace('\'', "\"")
-                    ),
-                ),
-                None => (
-                    format!("selects from '{}'", m.parts.join(".")),
-                    format!("use {{{{ {call} }}}}"),
-                ),
-            };
-            out.push(finding(
-                "hidden-dependency",
-                LintSeverity::Warning,
-                node,
-                format!(
-                    "Model '{}' {how} without {call}: dbt doesn't know it reads {} '{}', so it may build '{}' before it; {fix}.",
-                    node.label,
-                    upstream.node_type.label(),
-                    upstream.label,
-                    node.label,
-                ),
-            ));
+            _ => {}
         }
+    }
+    for idx in graph.node_indices() {
+        let n = &graph[idx];
+        if n.node_type == NodeType::Source {
+            by_name.insert(n.label.to_lowercase(), idx);
+            if let Some((_, table)) = n.label.rsplit_once('.') {
+                by_name.entry(table.to_lowercase()).or_insert(idx);
+            }
+        }
+    }
+    by_name
+}
+
+fn model_hidden_dependencies(
+    graph: &LineageGraph,
+    by_name: &BTreeMap<String, NodeIndex>,
+    idx: NodeIndex,
+    scan: &crate::parser::table_functions::Scan,
+) -> Vec<LintFinding> {
+    let node = &graph[idx];
+    let mut out = Vec::new();
+    let mut reported = BTreeSet::new();
+    for m in &scan.mentions {
+        let last = m.parts.last().map(String::as_str).unwrap_or_default();
+        let qualified = (m.parts.len() >= 2).then(|| m.parts[m.parts.len() - 2..].join("."));
+        let Some(&up) = qualified
+            .and_then(|q| by_name.get(&q))
+            .or_else(|| by_name.get(last))
+        else {
+            continue;
+        };
+        if up == idx || graph.contains_edge(up, idx) || !reported.insert(up) {
+            continue;
+        }
+        let upstream = &graph[up];
+        let call = match upstream.node_type {
+            NodeType::Source => match upstream.label.split_once('.') {
+                Some((s, t)) => format!("source('{s}', '{t}')"),
+                None => format!("source(..., '{}')", upstream.label),
+            },
+            _ => format!("ref('{}')", upstream.label),
+        };
+        let (how, fix) = match &m.function {
+            Some(f) if m.implicit => (
+                format!("calls {f}(), which reads '{}',", m.parts.join(".")),
+                format!("add `-- depends_on: {{{{ {call} }}}}`"),
+            ),
+            Some(f) => (
+                format!("passes '{}' to {f}()", m.parts.join(".")),
+                format!(
+                    "write '{{{{ {} }}}}' in its place, or add `-- depends_on: {{{{ {call} }}}}`",
+                    call.replace('\'', "\"")
+                ),
+            ),
+            None => (
+                format!("selects from '{}'", m.parts.join(".")),
+                format!("use {{{{ {call} }}}}"),
+            ),
+        };
+        out.push(finding(
+            "hidden-dependency",
+            LintSeverity::Warning,
+            node,
+            format!(
+                "Model '{}' {how} without {call}: dbt doesn't know it reads {} '{}', so it may build '{}' before it; {fix}.",
+                node.label,
+                upstream.node_type.label(),
+                upstream.label,
+                node.label,
+            ),
+        ));
     }
     out
 }
@@ -1235,6 +1268,50 @@ mod tests {
             &LintConfig::default(),
         );
         assert_eq!(rules_for(&default, "hidden-dependency").len(), 4);
+    }
+
+    #[test]
+    fn tables_a_function_reads_by_convention() {
+        let tmp = tempfile::tempdir().unwrap();
+        let g = layered(
+            &[
+                ("", "bom_items"),
+                ("", "goods_movements"),
+                ("", "analogs"),
+                ("", "declared"),
+            ],
+            &[],
+            &[("bom_items", "declared"), ("goods_movements", "declared")],
+        );
+        std::fs::create_dir_all(tmp.path().join("models")).unwrap();
+        std::fs::write(
+            tmp.path().join("dbt-lineage.yml"),
+            "table_functions:\n  functions:\n    - names: [cold_start_analogs]\n      tables: []\n      reads: [bom_items, goods_movements]\n",
+        )
+        .unwrap();
+        let sql = "select * from cold_start_analogs('CP-45', 5)";
+        std::fs::write(tmp.path().join("models/analogs.sql"), sql).unwrap();
+        std::fs::write(
+            tmp.path().join("models/declared.sql"),
+            format!("-- depends_on: {{{{ ref('bom_items') }}}}\n{sql}"),
+        )
+        .unwrap();
+        for m in ["bom_items", "goods_movements"] {
+            std::fs::write(tmp.path().join(format!("models/{m}.sql")), "select 1 as id").unwrap();
+        }
+        let findings = hidden_dependency_findings(&g, tmp.path());
+        let got: Vec<(&str, &str)> = findings
+            .iter()
+            .map(|f| (f.label.as_str(), f.message.as_str()))
+            .collect();
+        assert_eq!(got.len(), 2, "{got:#?}");
+        assert!(got.iter().all(|(label, _)| *label == "analogs"));
+        assert!(got[0].1.starts_with(
+            "Model 'analogs' calls cold_start_analogs(), which reads 'bom_items', without ref('bom_items')"
+        ));
+        assert!(got[0]
+            .1
+            .ends_with("add `-- depends_on: {{ ref('bom_items') }}`."));
     }
 
     #[test]
